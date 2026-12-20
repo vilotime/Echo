@@ -109,7 +109,7 @@ npm install
 npm start
 ```
 
-`npm start` / `npm run dev` 通过 `scripts/start.js` 启动：移除可能继承的 `ELECTRON_RUN_AS_NODE`，并以 `--no-sandbox` 运行 Electron 43.1.0（当前环境无法初始化 Chromium 的 OS 沙箱）。这只关闭 OS 级沙箱，不改变应用内的 `contextIsolation` / `sandbox` 配置。数据目录始终优先使用 `%APPDATA%\echo-agents`；`scripts/start.js` 会在启动 Electron 之前探测它是否可写，不可写时才通过 `--user-data-dir` 把 Chromium 的数据目录指向项目的 `.echo-data/`（也可以用 `ECHO_USER_DATA_DIR` 显式指定），避免 Electron 在加载应用代码之前就因为无法创建 AppData 目录而退出。设置页会显示实际路径。
+`npm start` / `npm run dev` 通过 `scripts/start.js` 启动：移除可能继承的 `ELECTRON_RUN_AS_NODE`，并以 `--no-sandbox` 运行 Electron 43.10.1（当前环境无法初始化 Chromium 的 OS 沙箱）。这只关闭 OS 级沙箱，不改变应用内的 `contextIsolation` / `sandbox` 配置。数据目录始终优先使用 `%APPDATA%\echo-agents`；`scripts/start.js` 会在启动 Electron 之前探测它是否可写，不可写时才通过 `--user-data-dir` 把 Chromium 的数据目录指向项目的 `.echo-data/`（也可以用 `ECHO_USER_DATA_DIR` 显式指定），避免 Electron 在加载应用代码之前就因为无法创建 AppData 目录而退出。设置页会显示实际路径。
 
 `npm run dev` 当前与 `npm start` 等价，不需要先构建。需要打开开发者工具时：
 
@@ -135,8 +135,8 @@ npm run dist:dir      # 只生成未压缩目录
 
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
-- 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。当前 Windows 安装包从约 97 MB 降到约 83 MB。
-- 当前产物：`dist/Echo Setup 0.1.0.exe`（约 82.8 MB，未签名）和 `dist/win-unpacked/`。**安装包尚未在干净机器上做安装/卸载测试。**
+- 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 87.9 MB。
+- 当前产物：`dist/Echo Setup 0.1.0.exe`（约 87.9 MB，未签名）和 `dist/win-unpacked/`。**安装包尚未在干净机器上做安装/卸载测试。**
 - 直接运行 `dist/win-unpacked/Echo.exe` 时，如果所在路径包含中文等非 ASCII 字符，在本机实测会以 `0xC0000005` 退出；把它复制到纯 ASCII 路径后可正常运行，或使用安装包安装到常规目录。
 
 ### 自动化测试
@@ -260,7 +260,7 @@ API Key：
 
 ## 已知限制与待办
 
-- 已在 Windows + Electron 43.1.0 上通过真实启动和自动化端到端测试（DeepSeek 用本地 mock 服务，**未调用真实 API**）；测试环境无法初始化 Chromium OS 沙箱，因此 `npm start` 和测试使用 `--no-sandbox`。
+- 已在 Windows + Electron 43.10.1 上通过真实启动和自动化端到端测试（DeepSeek 用本地 mock 服务，**未调用真实 API**）；测试环境无法初始化 Chromium OS 沙箱，因此 `npm start` 和测试使用 `--no-sandbox`。
 - 真实 DeepSeek API、系统原生文件对话框、macOS / Linux 构建、未加 `--no-sandbox` 的标准桌面启动尚未验证。
 - 自动化测试位于 `test/`，可用 `npm run test:e2e` 运行；目前没有纯函数单元测试。
 - `dist/win-unpacked/Echo.exe` 在含中文的路径下直接运行会崩溃（`0xC0000005`），请使用安装包或把目录复制到纯 ASCII 路径；NSIS 安装包已生成但尚未在干净机器上完成安装/卸载验证，安装包未签名。
@@ -290,7 +290,8 @@ API Key：
 | 现象 | 排查 |
 | --- | --- |
 | 启动提示没有 Electron 桥接 | 不要用浏览器直接打开 `index.html`，在项目根目录运行 `npm start` |
-| `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.1.0。仍失败时查看终端里 Electron 的报错 |
+| `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.10.1。仍失败时查看终端里 Electron 的报错 |
+| 点「新对话」确认后输入不了 | Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。项目已升级到 43.10.1，请重新 `npm install` 并重启应用（或重装新安装包） |
 | `dist/win-unpacked/Echo.exe` 启动即退出 | 当前路径可能含中文等非 ASCII 字符（本机实测打包版在此路径下以 `0xC0000005` 退出）；请使用安装包，或把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
 | 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用 |

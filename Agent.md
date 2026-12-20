@@ -13,14 +13,14 @@
 3. **DeepSeek 只用于真正的会话**。创建智能体时不要额外调用 API 做“风格提炼”；身份与角色、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。
 4. **单人对白保存条数不设上限**。持久化到主进程的用户数据目录，不要用 `localStorage` 存聊天记录，也不要截断固定条数。
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
-6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.1.0 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
+6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 
 用户原话里的“聊天记录、性格乱七八糟的，我的想法就是作为提示词，但你可以优化，目的达到就行”——本项目的实现方式就是：不预先调用模型分析风格，直接把身份与角色设定、聊天语料（可按「说话人：内容」用渲染层纯字符串提取本人发言，解析失败退回原始语料）和一组模仿规则拼进 system prompt。可以继续优化提示词，但不要再引入额外的一次 API 预处理。
 
 ## 1. 技术栈与命令
 
-- Electron 43.1.0，原生 DOM，无框架。
+- Electron 43.10.1，原生 DOM，无框架。
 - 主进程：CommonJS；预加载：sandbox 中的 CommonJS（只 `require('electron')`，不能 `require` 本地文件）。
 - 渲染层：普通 `<script>` + `window.Echo` 命名空间；`index.html` 的脚本顺序即依赖顺序。
 - 样式：单文件 `styles.css`。
@@ -36,7 +36,9 @@ npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
 ```
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目已升级到 Electron 43.1.0；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
+**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），直到窗口失去再获得焦点；这是 Electron 的运行时 bug，官方在 43.7.6 修复（backport #54462）。「新对话」使用的是原生 `window.confirm`，因此依赖这个修复。
+
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
 打包相关的 wrapper 行为：
 
@@ -180,7 +182,7 @@ const [agents, settings, chats] = await Promise.all([
 - 停止生成：只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。
 - 发送按钮、停止按钮、输入框禁用状态由 `syncControls()` 统一处理。
 - 没有 API Key 时输入框禁用，顶部显示设置引导。
-- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），因为原生 `window.confirm` 关闭后 Chromium 可能把焦点还给「新对话」按钮，而且视图工厂里元素尚未挂载时同步 `focus()` 也无效。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
+- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。**注意**：这个 focus 处理不能修复 Electron 43.1.0 原生 `window.confirm` 关闭后键盘输入失效的运行时 bug；后者通过把 Electron 升到 43.10.1 解决（见第 1 节 Electron 版本要求）。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
 - 离开页面时 `destroy()` 中止正在进行的请求；`beforeLeave` 先确认。
 
 ### 3.7 双人剧场（`js/views/duet.js`）
@@ -462,7 +464,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ## 11. 当前验证状态
 
-已在 Windows 11（10.0.26300，x64）+ Electron 43.1.0 上真实启动并通过自动化端到端测试。当前受控构建环境无法初始化 Chromium OS 沙箱，所以运行和测试时加了 `--no-sandbox`；应用的 `contextIsolation: true` / `sandbox: true` / `nodeIntegration: false` 没有改动。DeepSeek 由 `test/mock-deepseek.js` 提供 `/models` 与 `/chat/completions` 的 SSE 响应，**没有调用真实 DeepSeek API**。
+已在 Windows 11（10.0.26300，x64）+ Electron 43.10.1 上真实启动并通过自动化端到端测试。当前受控构建环境无法初始化 Chromium OS 沙箱，所以运行和测试时加了 `--no-sandbox`；应用的 `contextIsolation: true` / `sandbox: true` / `nodeIntegration: false` 没有改动。DeepSeek 由 `test/mock-deepseek.js` 提供 `/models` 与 `/chat/completions` 的 SSE 响应，**没有调用真实 DeepSeek API**。
 
 `npm run test:e2e` 已覆盖并通过：
 
@@ -475,9 +477,11 @@ API 地址规范化（`main/api-url.js`）：
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
 - 应用重启后智能体数据仍在。
 
+原生 confirm 输入失效：自动化测试使用 Playwright 的 dialog handler 接受确认框，不能完全模拟 Windows 原生对话框关闭后的键盘焦点；该问题本身已在 Electron 43.7.6 修复，本项目已升级到 43.10.1，需在真实桌面点一次「新对话」做最终确认。
+
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「回声 ECHO · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo Setup 0.1.0.exe`（约 82.8 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后安装包约从 97 MB 降到 83 MB（仅 `zh-CN`/`en-US` locale，`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`）。`dist/win-unpacked` 复制到纯 ASCII 临时目录后已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。**注意：直接在当前含中文的项目路径下运行 `dist/win-unpacked/Echo.exe` 会以 0xC0000005 退出**；需使用安装包（默认安装到 ASCII 路径）或复制到 ASCII 路径。NSIS 安装包尚未在干净机器上实际安装/卸载验证；本受控环境只能生成，无法运行安装器。
+打包：`npm run dist` 已成功生成 `dist/Echo Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 临时目录后已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。**注意：直接在当前含中文的项目路径下运行 `dist/win-unpacked/Echo.exe` 会以 0xC0000005 退出**；需使用安装包（默认安装到 ASCII 路径）或复制到 ASCII 路径。NSIS 安装包尚未在干净机器上实际安装/卸载验证；本受控环境只能生成，无法运行安装器。
 
 仍未验证：
 

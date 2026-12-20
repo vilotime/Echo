@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "回声 ECHO：用 DeepSeek API 创造拥有你语言风格的智能体，支持单人对话与双人剧场。",
-  "author": "Echo",
+  "author": "viltime",
   "license": "UNLICENSED",
   "main": "./main.js",
   "scripts": {
@@ -22,7 +22,7 @@
     "node": ">=18"
   },
   "devDependencies": {
-    "electron": "43.1.0",
+    "electron": "43.10.1",
     "electron-builder": "^25.1.8",
     "playwright-core": "^1.66.1"
   }
