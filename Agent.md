@@ -38,7 +38,7 @@ npm run test:e2e:extra      # 只跑补充边界
 
 **Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），直到窗口失去再获得焦点；这是 Electron 的运行时 bug，官方在 43.7.6 修复（backport #54462）。「新对话」使用的是原生 `window.confirm`，因此依赖这个修复。
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
 打包相关的 wrapper 行为：
 
@@ -83,6 +83,7 @@ scripts/
   start.js              npm start：移除 ELECTRON_RUN_AS_NODE、以项目目录为入口、带 --no-sandbox
   package.js            npm run dist：调用 electron-builder；用 UninstallerReader 绕过 NSIS 中间安装器运行
   afterPack.js          打包后删除未使用的 Windows DLL（dxcompiler.dll / dxil.dll）
+LICENSE                 MIT 许可证
 README.md               用户文档
 Agent.md                本文件
 AGENTS.md               通用入口，指向 Agent.md

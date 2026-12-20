@@ -22,6 +22,7 @@ files:
   - styles.css
   - js/**/*
   - package.json
+  - LICENSE
 asar: true
 mac:
   target:

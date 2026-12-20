@@ -195,6 +195,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 ├── package.json
 ├── package-lock.json
 ├── electron-builder.yml
+├── LICENSE                 # MIT 许可证
 ├── README.md
 ├── Agent.md                # 给后续 AI 协作者的开发说明
 └── AGENTS.md               # 通用 AI 入口，指向 Agent.md
@@ -303,3 +304,9 @@ API Key：
 | 智能体创建失败 | 检查名称、身份与角色、聊天语料是否为空；无需 API Key |
 | 对话记录丢了 | 对话在 `userData/chats.json`；删除智能体会同时删除对应记录；清空数据目录会全部丢失 |
 | 智能体换电脑后 Key 失效 | `safeStorage` 密文不可跨设备解密，需要在设置里重填 |
+
+---
+
+## 许可证
+
+本项目以 [MIT License](./LICENSE) 发布。

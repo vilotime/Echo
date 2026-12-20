@@ -4,7 +4,7 @@
   "private": true,
   "description": "回声 ECHO：用 DeepSeek API 创造拥有你语言风格的智能体，支持单人对话与双人剧场。",
   "author": "viltime",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "./main.js",
   "scripts": {
     "start": "node scripts/start.js",
