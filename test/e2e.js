@@ -229,6 +229,11 @@ async function main() {
       await page.waitForFunction(() => document.querySelectorAll('.agent-card').length === 1)
       await createAgent('测试智能体B', '冷静，话不多。')
       await page.waitForFunction(() => document.querySelectorAll('.agent-card').length === 2)
+      assert.equal(
+        (await page.textContent('#agent-grid')).includes('字语料'),
+        false,
+        '智能体卡片不应再显示语料字数'
+      )
 
       const agents = readJson(path.join(dataDir, 'agents.json'))
       assert.equal(agents.length, 2)
@@ -310,9 +315,34 @@ async function main() {
       await page.click('[data-nav="chat"]')
       await page.waitForSelector('#chat-input')
       assert.equal(await page.locator('.agent-pick').count(), 2)
+      assert.equal(
+        (await page.textContent('.page--chat')).includes('字语料'),
+        false,
+        '对话页不应再显示语料字数'
+      )
+      // 空输入框也必须完整容纳一行文字，不能出现内部滚动条。
+      await page.waitForFunction(
+        () => {
+          const input = document.getElementById('chat-input')
+          return input && input.isConnected && input.clientHeight >= input.scrollHeight
+        },
+        null,
+        { timeout: 5000 }
+      )
+      // 进入页面后（视图挂载完成）输入框应自动获得焦点。
+      await page.waitForFunction(
+        () => document.activeElement && document.activeElement.id === 'chat-input',
+        null,
+        { timeout: 3000 }
+      )
       await page.fill('#chat-input', '你好，测试一下')
       await page.click('#chat-send')
       await page.waitForSelector('.msg--streaming')
+      assert.equal(
+        await page.evaluate(() => document.activeElement && document.activeElement.id),
+        'chat-input',
+        '点击发送后应把焦点还给输入框'
+      )
       await page.waitForFunction(() =>
         !document.querySelector('.msg--streaming') &&
         document.querySelectorAll('.msg--assistant').length === 1
@@ -417,6 +447,15 @@ async function main() {
         const chats = readJson(path.join(dataDir, 'chats.json'))
         return Array.isArray(chats[agentId]) && chats[agentId].length === 0
       }, 'chats.json 清空')
+      // 确认对话框关闭后，焦点必须回到输入框，可以直接继续输入。
+      await page.waitForFunction(
+        () => document.activeElement && document.activeElement.id === 'chat-input',
+        null,
+        { timeout: 3000 }
+      )
+      await page.keyboard.type('新对话后还能输入')
+      assert.equal(await page.inputValue('#chat-input'), '新对话后还能输入')
+      await page.fill('#chat-input', '')
     })
 
     let duetFirstTurnAt = 0
@@ -521,6 +560,46 @@ async function main() {
             content: '消息' + index + ':' + 'a'.repeat(5000)
           }))
         )
+        const makePrompt = (input) =>
+          window.Echo.prompts.buildAgentSystemPrompt(
+            Object.assign({ personality: 'p' }, input)
+          )
+        const explicitPrompt = makePrompt({
+          name: '小明',
+          chatLog: '我：今天好累\n朋友：怎么了\n我：不想上班\n朋友：笑死',
+          ownerAlias: '我'
+        })
+        const defaultOwnerPrompt = makePrompt({
+          name: '小明',
+          chatLog: '我：默认识别成功\n朋友：默认识别的朋友',
+          ownerAlias: ''
+        })
+        const aliasFallbackPrompt = makePrompt({
+          name: '小明',
+          chatLog: '我：别名不匹配也回退成功\n朋友：别名不匹配的朋友',
+          ownerAlias: '不存在的称呼'
+        })
+        const nameFallbackPrompt = makePrompt({
+          name: '阿明',
+          chatLog: '阿明：按名称识别成功\n朋友：按名称识别的朋友',
+          ownerAlias: ''
+        })
+        const multiAliasPrompt = makePrompt({
+          name: '角色',
+          chatLog:
+            '阿明：多称呼第一条\n朋友：多称呼朋友的话\n小明：多称呼第二条',
+          ownerAlias: '阿明 / 小明'
+        })
+        const noLabelsPrompt = makePrompt({
+          name: '小明',
+          chatLog: '只贴本人的第一句\n只贴本人的第二句',
+          ownerAlias: '我'
+        })
+        const noOwnerPrompt = makePrompt({
+          name: '小明',
+          chatLog: '甲：甲说的话\n乙：乙说的话',
+          ownerAlias: ''
+        })
         return {
           fetchResult,
           escaped,
@@ -530,7 +609,36 @@ async function main() {
           promptHasRoleHeading: prompt.includes('【身份与角色】'),
           promptHasOldHeading: prompt.includes('【人格设定】'),
           humanCount: human.length,
-          humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0)
+          humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0),
+          ownerOnly: {
+            explicit:
+              explicitPrompt.includes('今天好累') &&
+              explicitPrompt.includes('不想上班') &&
+              !explicitPrompt.includes('怎么了') &&
+              !explicitPrompt.includes('笑死') &&
+              explicitPrompt.includes('只保留本人发言'),
+            defaultOwner:
+              defaultOwnerPrompt.includes('默认识别成功') &&
+              !defaultOwnerPrompt.includes('默认识别的朋友'),
+            aliasFallback:
+              aliasFallbackPrompt.includes('别名不匹配也回退成功') &&
+              !aliasFallbackPrompt.includes('别名不匹配的朋友'),
+            nameFallback:
+              nameFallbackPrompt.includes('按名称识别成功') &&
+              !nameFallbackPrompt.includes('按名称识别的朋友'),
+            multiAlias:
+              multiAliasPrompt.includes('多称呼第一条') &&
+              multiAliasPrompt.includes('多称呼第二条') &&
+              !multiAliasPrompt.includes('多称呼朋友的话'),
+            noLabelsFallback:
+              noLabelsPrompt.includes('只贴本人的第一句') &&
+              noLabelsPrompt.includes('只贴本人的第二句') &&
+              noLabelsPrompt.includes('语言风格样本'),
+            noOwnerFallback:
+              noOwnerPrompt.includes('甲说的话') &&
+              noOwnerPrompt.includes('乙说的话') &&
+              noOwnerPrompt.includes('语言风格样本')
+          }
         }
       })
       assert.match(result.fetchResult, /^blocked/)
@@ -541,6 +649,9 @@ async function main() {
       assert.equal(result.promptHasRules, true)
       assert.equal(result.promptHasRoleHeading, true)
       assert.equal(result.promptHasOldHeading, false)
+      for (const [name, passed] of Object.entries(result.ownerOnly)) {
+        assert.equal(passed, true, '语料本人发言提取失败：' + name)
+      }
       assert.ok(result.humanCount <= 32)
       assert.ok(result.humanTotalChars < 25000)
     })

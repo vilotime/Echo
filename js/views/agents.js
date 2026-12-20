@@ -99,7 +99,6 @@
           const personality = Echo.escapeHtml(
             Echo.truncate(agent.personality, 120)
           )
-          const charCount = agent.chatLog.length.toLocaleString('zh-CN')
           const alias = agent.ownerAlias
             ? '<span>语料身份：' +
               Echo.escapeHtml(agent.ownerAlias) +
@@ -118,11 +117,9 @@
             '<p class="agent-card__personality">' +
             personality +
             '</p>' +
-            '<div class="agent-card__meta"><span>' +
-            charCount +
-            ' 字语料</span>' +
-            alias +
-            '</div>' +
+            (alias
+              ? '<div class="agent-card__meta">' + alias + '</div>'
+              : '') +
             '<div class="agent-card__actions">' +
             '<button class="btn btn-soft btn-small" type="button" data-action="edit" data-id="' +
             id +
@@ -375,7 +372,7 @@
         '">' +
         '      </label>' +
         '    </div>' +
-        '    <p class="hint form-hint">粘贴完整聊天记录时，用「语料中的你」告诉 AI 哪一行是你；只粘贴本人消息时可以不填。</p>' +
+        '    <p class="hint form-hint">按「说话人：内容」分行粘贴完整聊天记录时，会结合「语料中的你」只提取本人发言给模型（不填时尝试识别「我」）；只粘贴本人消息时可以留空。</p>' +
         '    <label class="field">' +
         '      <span class="field-label">身份与角色 <em>必填</em></span>' +
         '      <textarea id="editor-personality" rows="3" maxlength="4000" placeholder="例如：27 岁，在杭州做产品设计；是对方认识多年的朋友。">' +
@@ -387,7 +384,7 @@
         '        <span class="field-label">聊天语录 / 聊天记录 <em>必填</em></span>' +
         '        <button class="text-btn" type="button" id="editor-sample">填入示例语料</button>' +
         '      </div>' +
-        '      <textarea id="editor-chatlog" class="chatlog-input" rows="8" maxlength="200000" placeholder="把你说过的话粘贴到这里。可以只贴本人消息，也可以贴完整聊天记录并填写上面的「语料中的你」。">' +
+        '      <textarea id="editor-chatlog" class="chatlog-input" rows="8" maxlength="200000" placeholder="把你说过的话粘贴到这里。可以只贴本人消息，也可以贴完整聊天记录（每行「说话人：内容」，并填写上面的「语料中的你」）。">' +
         Echo.escapeHtml(initial.chatLog) +
         '</textarea>' +
         '      <p class="hint">聊天记录会保存在本机，并在对话时直接作为提示词的一部分发送给 DeepSeek API。请只粘贴你愿意交给它的内容。</p>' +

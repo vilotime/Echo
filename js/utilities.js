@@ -138,11 +138,16 @@
 
   function attachAutoResize(textarea) {
     const resize = () => {
+      // 视图工厂创建元素时它还在文档外，此时 scrollHeight 是 0；
+      // 如果过早写入 height，会把输入框压到 min-height 并出现内部滚动条。
+      if (!textarea.isConnected) return
       textarea.style.height = 'auto'
       textarea.style.height = Math.min(160, textarea.scrollHeight) + 'px'
     }
     textarea.addEventListener('input', resize)
-    resize()
+    // 挂载后再补一次尺寸；已经挂载（或之后才获得焦点）的情况也能重新校准。
+    textarea.addEventListener('focus', resize)
+    queueMicrotask(resize)
     return resize
   }
 

@@ -49,10 +49,6 @@
     )
   }
 
-  function corpusLabel(agent) {
-    return agent.chatLog.length.toLocaleString('zh-CN') + ' 字语料'
-  }
-
   Echo.views.chat = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--chat'
@@ -117,7 +113,18 @@
     const input = element.querySelector('#chat-input')
     const sendButton = element.querySelector('#chat-send')
     const stopButton = element.querySelector('#chat-stop')
+    const composerBox = element.querySelector('.composer-box')
     const autoResize = Echo.attachAutoResize(input)
+
+    function focusInputSoon() {
+      const focus = () => {
+        if (!input.isConnected || input.disabled) return
+        input.focus()
+      }
+      focus()
+      window.setTimeout(focus, 0)
+      window.requestAnimationFrame(focus)
+    }
 
     let chats = Echo.chatStore.load()
     let selectedId = agents[0].id
@@ -182,9 +189,7 @@
             Echo.avatarMarkup(agent, 'sm') +
             '<span class="agent-pick__body"><strong>' +
             Echo.escapeHtml(agent.name) +
-            '</strong><small>' +
-            corpusLabel(agent) +
-            '</small></span>' +
+            '</strong></span>' +
             '<span class="agent-pick__mark" aria-hidden="true">' +
             (active ? Echo.icon('chat', 15) : '') +
             '</span>' +
@@ -204,16 +209,11 @@
         '<h2>' +
         Echo.escapeHtml(agent.name) +
         '</h2>' +
-        '<div class="chat-head__meta">' +
-        '<span class="badge badge--muted">' +
-        corpusLabel(agent) +
-        '</span>' +
         (agent.ownerAlias
-          ? '<span>语料身份：' +
+          ? '<div class="chat-head__meta"><span>语料身份：' +
             Echo.escapeHtml(agent.ownerAlias) +
-            '</span>'
+            '</span></div>'
           : '') +
-        '</div>' +
         '</div>' +
         '</div>' +
         '<button class="btn btn-ghost btn-small" type="button" data-action="clear-chat">' +
@@ -424,6 +424,8 @@
       streaming = local
       renderMessages()
       syncControls()
+      // 点击发送按钮后焦点会留在按钮上；控制在输入框上，方便继续输入。
+      focusInputSoon()
 
       try {
         const messages = Echo.prompts.buildHumanMessages(agent, history)
@@ -493,6 +495,7 @@
       if (streaming.requestId) {
         window.echo.ai.abort(streaming.requestId)
       }
+      focusInputSoon()
     }
 
     function clearConversation() {
@@ -513,7 +516,9 @@
       chatError = ''
       renderMessages()
       syncControls()
-      input.focus()
+      // 原生 confirm 关闭后 Chromium 可能把焦点还给「新对话」按钮；
+      // 同步和延迟各聚焦一次，确保新对话后可以直接继续输入。
+      focusInputSoon()
     }
 
     function switchAgent(id) {
@@ -528,6 +533,7 @@
       renderHead()
       renderMessages()
       syncControls()
+      focusInputSoon()
     }
 
     agentList.addEventListener('click', (event) => {
@@ -550,6 +556,7 @@
       if (event.target.closest('[data-clear-error]')) {
         chatError = ''
         renderError()
+        focusInputSoon()
       }
     })
 
@@ -559,7 +566,7 @@
       input.value = suggestion.getAttribute('data-suggestion') || ''
       autoResize()
       updateSendButton()
-      input.focus()
+      focusInputSoon()
     })
 
     form.addEventListener('submit', (event) => {
@@ -582,6 +589,14 @@
 
     stopButton.addEventListener('click', stopGeneration)
 
+    // 点击输入框外围的留白也把焦点交给 textarea。
+    composerBox.addEventListener('mousedown', (event) => {
+      if (event.target === composerBox) {
+        event.preventDefault()
+        input.focus()
+      }
+    })
+
     renderAgentList()
     renderHead()
     renderBanners()
@@ -589,7 +604,8 @@
     syncControls()
 
     if (ctx.settings.hasApiKey) {
-      input.focus()
+      // 此时视图可能还没被 app.js 插入文档；延迟聚焦，挂载后再真正获得焦点。
+      focusInputSoon()
     }
 
     return {
