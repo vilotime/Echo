@@ -1,0 +1,39 @@
+appId: com.echo.agents
+productName: Echo
+copyright: Copyright © 2026 Echo
+# 直接使用已安装的 Electron 运行时，避免 electron-builder 再次下载 115MB 的
+# Electron 包并写入 %LOCALAPPDATA%\electron\Cache（受限环境可能没有写权限）。
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+# 只保留中文和英文界面资源。Electron 默认带的 55 个 locales 中绝大多数用不到。
+electronLanguages:
+  - zh-CN
+  - en-US
+# 7z 用最大压缩；安装包会明显变小，构建时间略增。
+compression: maximum
+# 打包后删除应用用不到的文件（目前仅 Windows 的 WebGPU 着色器编译器）。
+afterPack: scripts/afterPack.js
+files:
+  - main.js
+  - preload.js
+  - main/**/*
+  - index.html
+  - styles.css
+  - js/**/*
+  - package.json
+asar: true
+mac:
+  target:
+    - dmg
+  category: public.app-category.social-networking
+  icon: build/icon.png
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+linux:
+  target:
+    - AppImage
+  category: Utility
+  icon: build/icon.png

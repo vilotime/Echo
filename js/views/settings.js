@@ -1,0 +1,322 @@
+(function () {
+  'use strict'
+
+  const Echo = (window.Echo = window.Echo || {})
+  Echo.views = Echo.views || {}
+
+  Echo.views.settings = function (ctx) {
+    const element = document.createElement('div')
+    element.className = 'page page--settings'
+
+    let current = ctx.settings
+    let busy = false
+
+    const encryptionText = function (settings) {
+      if (!settings.hasApiKey) {
+        return '还没有保存 API Key。请先在 platform.deepseek.com 创建一个，再粘贴到下方。'
+      }
+      if (settings.apiKeyStorage === 'encrypted') {
+        return 'Key 已保存在本机，并由系统安全存储加密。页面脚本无法读取它。'
+      }
+      return (
+        '系统安全存储不可用，Key 目前以 Base64（并非加密）保存在本机数据目录的 secrets.json 中。请保护这台设备和该目录的访问权限。'
+      )
+    }
+
+    element.innerHTML =
+      '<header class="page-head">' +
+      '  <div>' +
+      '    <p class="eyebrow">SETTINGS · 连接与数据</p>' +
+      '    <h1>设置</h1>' +
+      '    <p class="page-desc">配置 DeepSeek API 连接。Key 只交给主进程保存和使用，界面脚本拿不到它。</p>' +
+      '  </div>' +
+      '</header>' +
+      '<div class="settings-layout">' +
+      '  <form class="panel settings-panel" id="settings-form" novalidate>' +
+      '    <div class="settings-panel__head">' +
+      '      <div>' +
+      '        <p class="eyebrow">DEEPSEEK API</p>' +
+      '        <h2>API 连接</h2>' +
+      '      </div>' +
+      '      <span class="badge" id="settings-key-badge"></span>' +
+      '    </div>' +
+      '    <div class="key-status" id="settings-key-status"></div>' +
+      '    <label class="field">' +
+      '      <span class="field-label">API Key</span>' +
+      '      <span class="secret-input">' +
+      '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">' +
+      '        <button class="icon-btn" type="button" id="settings-toggle-key" aria-label="显示 API Key" title="显示 / 隐藏">' +
+      Echo.icon('eye', 18) +
+      '        </button>' +
+      '      </span>' +
+      '      <span class="hint">留空保存表示保持已有 Key 不变。Key 只会以加密（或受限平台下的明文兜底）形式保存在本机。</span>' +
+      '    </label>' +
+      '    <div class="form-grid">' +
+      '      <label class="field">' +
+      '        <span class="field-label">模型</span>' +
+      '        <input id="settings-model" type="text" autocomplete="off" spellcheck="false" placeholder="deepseek-chat" list="settings-models">' +
+      '        <datalist id="settings-models">' +
+      '          <option value="deepseek-chat"></option>' +
+      '          <option value="deepseek-reasoner"></option>' +
+      '        </datalist>' +
+      '        <span class="hint">deepseek-chat 响应更快，更适合角色对话；reasoner 更慢，也更费 token。</span>' +
+      '      </label>' +
+      '      <label class="field">' +
+      '        <span class="field-label">API 地址</span>' +
+      '        <input id="settings-base-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com">' +
+      '        <span class="hint">默认 https://api.deepseek.com。使用兼容代理时，可以填写带 /v1 的地址。</span>' +
+      '      </label>' +
+      '    </div>' +
+      '    <div class="settings-actions">' +
+      '      <button class="btn btn-primary" type="submit" id="settings-save">保存设置</button>' +
+      '      <button class="btn btn-soft" type="button" id="settings-test">测试连接</button>' +
+      '      <button class="btn btn-ghost btn-danger-text" type="button" id="settings-clear">清除 API Key</button>' +
+      '    </div>' +
+      '    <div class="settings-feedback" id="settings-feedback" hidden></div>' +
+      '  </form>' +
+      '  <div class="settings-side">' +
+      '    <section class="panel info-panel">' +
+      '      <p class="eyebrow">PRIVACY</p>' +
+      '      <h2>数据去哪了</h2>' +
+      '      <ul class="info-list">' +
+      '        <li>' +
+      Echo.icon('lock', 16) +
+      '<span>智能体、人格设定、聊天语料与设置保存在本机应用数据目录。</span>' +
+      '        </li>' +
+      '        <li>' +
+      Echo.icon('upload', 16) +
+      '<span>对话时，人格设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
+      '        </li>' +
+      '        <li>' +
+      Echo.icon('chat', 16) +
+      '<span>单人对话保存在本机 chats.json，应用不设保存条数上限。</span>' +
+      '        </li>' +
+      '        <li>' +
+      Echo.icon('shield', 16) +
+      '<span>应用没有遥测、广告或额外网络请求。除了 DeepSeek API，界面不能连接其他网络。</span>' +
+      '        </li>' +
+      '      </ul>' +
+      '    </section>' +
+      '    <section class="panel data-panel">' +
+      '      <p class="eyebrow">LOCAL DATA</p>' +
+      '      <h2>本机数据</h2>' +
+      '      <div class="data-row">' +
+      '        <span class="field-label">应用版本</span>' +
+      '        <code id="settings-version"></code>' +
+      '      </div>' +
+      '      <div class="data-row">' +
+      '        <span class="field-label">数据目录</span>' +
+      '        <code class="path-code" id="settings-data-dir"></code>' +
+      '      </div>' +
+      '      <button class="btn btn-ghost btn-small" type="button" id="settings-open-dir">' +
+      Echo.icon('folder', 15) +
+      '打开数据目录</button>' +
+      '      <p class="hint">agents.json、chats.json、settings.json、secrets.json 都在这里。删除前请先退出应用并备份。</p>' +
+      '    </section>' +
+      '  </div>' +
+      '</div>'
+
+    const refs = {
+      form: element.querySelector('#settings-form'),
+      apiKey: element.querySelector('#settings-api-key'),
+      toggleKey: element.querySelector('#settings-toggle-key'),
+      model: element.querySelector('#settings-model'),
+      baseUrl: element.querySelector('#settings-base-url'),
+      save: element.querySelector('#settings-save'),
+      test: element.querySelector('#settings-test'),
+      clear: element.querySelector('#settings-clear'),
+      feedback: element.querySelector('#settings-feedback'),
+      keyBadge: element.querySelector('#settings-key-badge'),
+      keyStatus: element.querySelector('#settings-key-status'),
+      version: element.querySelector('#settings-version'),
+      dataDir: element.querySelector('#settings-data-dir'),
+      openDir: element.querySelector('#settings-open-dir')
+    }
+
+    function setFeedback(message, kind) {
+      if (!message) {
+        refs.feedback.hidden = true
+        refs.feedback.textContent = ''
+        return
+      }
+      refs.feedback.hidden = false
+      refs.feedback.className =
+        'settings-feedback settings-feedback--' + (kind || 'info')
+      refs.feedback.textContent = message
+    }
+
+    function renderStatus() {
+      refs.baseUrl.value = current.baseUrl
+      refs.model.value = current.model
+      refs.version.textContent = current.version
+      refs.dataDir.textContent = current.dataDir
+
+      if (current.hasApiKey) {
+        refs.keyBadge.className = 'badge badge--sage'
+        refs.keyBadge.textContent = 'Key 已保存'
+        refs.apiKey.placeholder = '已保存，留空表示保持不变'
+        refs.clear.disabled = busy
+      } else {
+        refs.keyBadge.className = 'badge badge--warn'
+        refs.keyBadge.textContent = '待配置'
+        refs.apiKey.placeholder = 'sk-…'
+        refs.clear.disabled = true
+      }
+
+      refs.keyStatus.innerHTML =
+        '<span class="key-status__icon' +
+        (current.hasApiKey ? ' is-ready' : '') +
+        '">' +
+        Echo.icon(current.hasApiKey ? 'check' : 'key', 18) +
+        '</span>' +
+        '<div><strong>' +
+        (current.hasApiKey ? 'DeepSeek API Key 已配置' : '尚未配置 API Key') +
+        '</strong><p>' +
+        Echo.escapeHtml(encryptionText(current)) +
+        '</p></div>'
+    }
+
+    function setBusy(nextBusy) {
+      busy = nextBusy
+      refs.save.disabled = busy
+      refs.test.disabled = busy
+      refs.clear.disabled = busy || !current.hasApiKey
+      refs.save.textContent = busy ? '处理中…' : '保存设置'
+    }
+
+    async function saveSettings(event) {
+      event.preventDefault()
+      if (busy) return
+
+      const baseUrl = refs.baseUrl.value.trim()
+      const model = refs.model.value.trim()
+      if (!baseUrl) {
+        setFeedback('请填写 API 地址。', 'error')
+        refs.baseUrl.focus()
+        return
+      }
+      if (!model) {
+        setFeedback('请填写模型名称。', 'error')
+        refs.model.focus()
+        return
+      }
+
+      setFeedback('')
+      setBusy(true)
+      try {
+        const view = await window.echo.settings.save({
+          baseUrl,
+          model,
+          apiKey: refs.apiKey.value.trim() || undefined
+        })
+        current = view
+        ctx.setSettings(view)
+        refs.apiKey.value = ''
+        refs.apiKey.type = 'password'
+        refs.toggleKey.innerHTML = Echo.icon('eye', 18)
+        refs.toggleKey.setAttribute('aria-label', '显示 API Key')
+        renderStatus()
+        setFeedback('设置已保存。', 'success')
+        Echo.toast('设置已保存', 'success')
+      } catch (error) {
+        setFeedback(Echo.errorMessage(error), 'error')
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    async function testConnection() {
+      if (busy) return
+      setFeedback('正在测试连接…', 'info')
+      setBusy(true)
+      try {
+        const result = await window.echo.settings.test({
+          apiKey: refs.apiKey.value.trim() || undefined,
+          baseUrl: refs.baseUrl.value.trim() || undefined
+        })
+        if (result.ok) {
+          setFeedback(
+            '连接成功 · 耗时 ' +
+              result.latencyMs +
+              ' 毫秒' +
+              (result.modelCount
+                ? ' · 返回 ' + result.modelCount + ' 个模型'
+                : ''),
+            'success'
+          )
+        } else {
+          setFeedback(result.error || '连接失败，请检查 API Key 与地址。', 'error')
+        }
+      } catch (error) {
+        setFeedback(Echo.errorMessage(error), 'error')
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    async function clearApiKey() {
+      if (busy || !current.hasApiKey) return
+      if (
+        !window.confirm(
+          '清除已保存的 DeepSeek API Key？\n\n清除后需要重新填写才能继续对话。'
+        )
+      ) {
+        return
+      }
+
+      setFeedback('')
+      setBusy(true)
+      try {
+        const view = await window.echo.settings.save({
+          baseUrl: current.baseUrl,
+          model: current.model,
+          clearApiKey: true
+        })
+        current = view
+        ctx.setSettings(view)
+        refs.apiKey.value = ''
+        renderStatus()
+        setFeedback('API Key 已清除。', 'success')
+        Echo.toast('API Key 已清除', 'success')
+      } catch (error) {
+        setFeedback(Echo.errorMessage(error), 'error')
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    refs.form.addEventListener('submit', saveSettings)
+    refs.test.addEventListener('click', () => void testConnection())
+    refs.clear.addEventListener('click', () => void clearApiKey())
+
+    refs.toggleKey.addEventListener('click', () => {
+      const visible = refs.apiKey.type === 'text'
+      refs.apiKey.type = visible ? 'password' : 'text'
+      refs.toggleKey.innerHTML = Echo.icon(visible ? 'eye' : 'eyeOff', 18)
+      refs.toggleKey.setAttribute(
+        'aria-label',
+        visible ? '显示 API Key' : '隐藏 API Key'
+      )
+    })
+
+    refs.openDir.addEventListener('click', async () => {
+      try {
+        const result = await window.echo.app.openDataDir()
+        if (!result || !result.ok) {
+          setFeedback(
+            '无法打开数据目录' +
+              (result && result.error ? '：' + result.error : '。'),
+            'error'
+          )
+        }
+      } catch (error) {
+        setFeedback(Echo.errorMessage(error), 'error')
+      }
+    })
+
+    renderStatus()
+    setBusy(false)
+
+    return { element }
+  }
+})()
