@@ -81,7 +81,7 @@ async function handleExport(event, id) {
     const options = {
       title: '导出智能体',
       defaultPath,
-      filters: [{ name: '回声智能体 JSON', extensions: ['json'] }],
+      filters: [{ name: 'Echo智能体 JSON', extensions: ['json'] }],
       properties: ['createDirectory', 'showOverwriteConfirmation']
     }
     const owner = ownerWindowOf(event)
@@ -103,7 +103,7 @@ async function handleImport(event) {
   try {
     const options = {
       title: '导入智能体 JSON',
-      filters: [{ name: '回声智能体 JSON', extensions: ['json'] }],
+      filters: [{ name: 'Echo智能体 JSON', extensions: ['json'] }],
       properties: ['openFile']
     }
     const owner = ownerWindowOf(event)

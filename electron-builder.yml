@@ -1,5 +1,5 @@
 appId: com.echo.agents
-productName: Echo
+productName: Echo智能体
 copyright: Copyright © 2026 Echo
 # 直接使用已安装的 Electron 运行时，避免 electron-builder 再次下载 115MB 的
 # Electron 包并写入 %LOCALAPPDATA%\electron\Cache（受限环境可能没有写权限）。
@@ -23,6 +23,7 @@ files:
   - js/**/*
   - package.json
   - LICENSE
+  - PRIVACY.md
 asar: true
 mac:
   target:

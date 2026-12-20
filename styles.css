@@ -222,16 +222,11 @@ select:focus-visible,
 
 .brand-copy strong {
   font-family: var(--font-display);
-  font-size: 25px;
+  font-size: 21px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.03em;
   line-height: 1.2;
-}
-
-.brand-copy small {
-  color: rgba(240, 233, 220, 0.48);
-  font-size: 10px;
-  letter-spacing: 0.28em;
+  white-space: nowrap;
 }
 
 .nav {

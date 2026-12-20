@@ -1,6 +1,6 @@
-# 回声 ECHO
+# Echo智能体
 
-回声是一个基于 **DeepSeek API** 的个人智能体 Electron 应用。你创建智能体时填写名称、身份与角色和聊天语料；语言风格不预先分析，而是把**身份与角色设定 + 聊天语料（按说话人提取本人发言后）直接作为提示词**交给模型，让它在聊天时自己学会你的说话方式。之后可以在单人对话里和 TA 聊天，也可以选两个智能体，让它们在限定时间里互相聊给你看。
+Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用。你创建智能体时填写名称、身份与角色和聊天语料；语言风格不预先分析，而是把**身份与角色设定 + 聊天语料（按说话人提取本人发言后）直接作为提示词**交给模型，让它在聊天时自己学会你的说话方式。之后可以在单人对话里和 TA 聊天，也可以选两个智能体，让它们在限定时间里互相聊给你看。
 
 项目使用 **Electron + 原生 HTML / CSS / JavaScript**，没有 React、Vue、TypeScript、Vite 或其它前端框架与构建步骤。`index.html`、`main.js`、`preload.js` 都直接在项目根目录。
 
@@ -70,7 +70,7 @@ v1 文件结构：
 {
   "format": "echo-agent",
   "version": 1,
-  "generator": "回声 ECHO",
+  "generator": "Echo智能体",
   "exportedAt": "2026-01-01T00:00:00.000Z",
   "agent": {
     "name": "周一不想上班的我",
@@ -136,8 +136,8 @@ npm run dist:dir      # 只生成未压缩目录
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
 - 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 87.9 MB。
-- 当前产物：`dist/Echo Setup 0.1.0.exe`（约 87.9 MB，未签名）和 `dist/win-unpacked/`。**安装包尚未在干净机器上做安装/卸载测试。**
-- 直接运行 `dist/win-unpacked/Echo.exe` 时，如果所在路径包含中文等非 ASCII 字符，在本机实测会以 `0xC0000005` 退出；把它复制到纯 ASCII 路径后可正常运行，或使用安装包安装到常规目录。
+- 当前产物：`dist/Echo智能体 Setup 0.1.0.exe`（约 87.9 MB，未签名）和 `dist/win-unpacked/`。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；**尚未在全新系统上完成安装/卸载测试**。
+- 当前 Electron 43.10.1 版本已在含中文的临时目录中实测可直接运行 `dist/win-unpacked/Echo智能体.exe`；如果仍遇到启动即退出，可将整个 `win-unpacked` 目录复制到纯 ASCII 路径排查。
 
 ### 自动化测试
 
@@ -196,6 +196,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 ├── package-lock.json
 ├── electron-builder.yml
 ├── LICENSE                 # MIT 许可证
+├── PRIVACY.md              # 隐私政策
 ├── README.md
 ├── Agent.md                # 给后续 AI 协作者的开发说明
 └── AGENTS.md               # 通用 AI 入口，指向 Agent.md
@@ -264,7 +265,7 @@ API Key：
 - 已在 Windows + Electron 43.10.1 上通过真实启动和自动化端到端测试（DeepSeek 用本地 mock 服务，**未调用真实 API**）；测试环境无法初始化 Chromium OS 沙箱，因此 `npm start` 和测试使用 `--no-sandbox`。
 - 真实 DeepSeek API、系统原生文件对话框、macOS / Linux 构建、未加 `--no-sandbox` 的标准桌面启动尚未验证。
 - 自动化测试位于 `test/`，可用 `npm run test:e2e` 运行；目前没有纯函数单元测试。
-- `dist/win-unpacked/Echo.exe` 在含中文的路径下直接运行会崩溃（`0xC0000005`），请使用安装包或把目录复制到纯 ASCII 路径；NSIS 安装包已生成但尚未在干净机器上完成安装/卸载验证，安装包未签名。
+- 早期 Electron 版本在含中文的路径下直接运行曾会崩溃（`0xC0000005`）；当前 Electron 43.10.1 已实测可从含中文路径启动。NSIS 安装包已生成但尚未在干净机器上完成安装/卸载验证，安装包未签名。
 - 单人对白不限制条数，但所有历史保存在一个 `chats.json` 中，每次追加消息会重写该文件；历史特别大时性能会下降。后续如有需要可以改成按智能体分文件或追加日志。
 - 单人对白每次只发送最近最多 30 条给模型；更早的聊天仍保存，但不会进入上下文。
 - 双人剧场的对白只保留在当前页面内存中，离开页面/重启后不保存，也不能导出为文本；单场最多 80 轮。
@@ -293,9 +294,10 @@ API Key：
 | 启动提示没有 Electron 桥接 | 不要用浏览器直接打开 `index.html`，在项目根目录运行 `npm start` |
 | `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.10.1。仍失败时查看终端里 Electron 的报错 |
 | 点「新对话」确认后输入不了 | Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。项目已升级到 43.10.1，请重新 `npm install` 并重启应用（或重装新安装包） |
-| `dist/win-unpacked/Echo.exe` 启动即退出 | 当前路径可能含中文等非 ASCII 字符（本机实测打包版在此路径下以 `0xC0000005` 退出）；请使用安装包，或把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
+| `dist/win-unpacked/Echo智能体.exe` 启动即退出 | 早期版本曾在含中文等非 ASCII 的路径下以 `0xC0000005` 退出；当前 Electron 43.10.1 已实测可在中文路径启动。若仍遇到，可把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
-| 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用 |
+| 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用。如果终端环境把项目文件标为 Windows Low integrity，Electron 会继承低完整性，导致 AppData 不可写；把 `dist` 和整个 `node_modules`（含 Electron 与 app-builder 构建辅助程序）设为 Medium 后重新启动/构建 |
+| 双击安装包报 `NSIS Error: Error writing temporary file` | 先检查安装包是否带低完整性标签（`icacls "...exe"`）。如果项目在低完整性工作区，安装包会以 Low 完整性运行而无法写 `%TEMP%`；把 `dist` 和 `node_modules` 目录设为 `(OI)(CI)M`（含 `app-builder.exe` 等辅助程序），用普通权限终端重新构建，再确认安装包不再带 `Low Mandatory Level` |
 | 不能发送消息 | 到「设置」填写 API Key 并保存，或点「测试连接」确认 |
 | 401 / 403 | Key 错误、过期或代理权限不符 |
 | 402 | DeepSeek 账号余额不足 |
@@ -304,6 +306,12 @@ API Key：
 | 智能体创建失败 | 检查名称、身份与角色、聊天语料是否为空；无需 API Key |
 | 对话记录丢了 | 对话在 `userData/chats.json`；删除智能体会同时删除对应记录；清空数据目录会全部丢失 |
 | 智能体换电脑后 Key 失效 | `safeStorage` 密文不可跨设备解密，需要在设置里重填 |
+
+---
+
+## 隐私政策
+
+本项目随附 [Echo智能体隐私政策](./PRIVACY.md)。发布前请将文末的联系方式占位符替换为你自己的联系邮箱或项目主页。
 
 ---
 

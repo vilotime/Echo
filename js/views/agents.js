@@ -159,7 +159,7 @@
         const result = await window.echo.agents.importFile()
         if (!result || result.canceled) return
         if (!result.ok) {
-          showAlert(result.error || '导入失败，请确认文件来自「回声」的导出功能。')
+          showAlert(result.error || '导入失败，请确认文件来自「Echo智能体」的导出功能。')
           return
         }
         setAgents(agents.concat([result.agent]))

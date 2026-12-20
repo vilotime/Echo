@@ -4,7 +4,7 @@
 
 ## 0. 项目定位与用户要求
 
-**回声 ECHO**：一个基于 DeepSeek API 的个人智能体 Electron 应用。用户可以创建具有名称、头像、身份与角色设定和聊天语料的智能体，然后进行单人对话，或让两个智能体在限定时间内互相聊天。
+**Echo智能体**：一个基于 DeepSeek API 的个人智能体 Electron 应用。用户可以创建具有名称、头像、身份与角色设定和聊天语料的智能体，然后进行单人对话，或让两个智能体在限定时间内互相聊天。
 
 用户明确要求（按优先级）：
 
@@ -15,6 +15,8 @@
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
+
+**命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
 用户原话里的“聊天记录、性格乱七八糟的，我的想法就是作为提示词，但你可以优化，目的达到就行”——本项目的实现方式就是：不预先调用模型分析风格，直接把身份与角色设定、聊天语料（可按「说话人：内容」用渲染层纯字符串提取本人发言，解析失败退回原始语料）和一组模仿规则拼进 system prompt。可以继续优化提示词，但不要再引入额外的一次 API 预处理。
 
@@ -38,13 +40,13 @@ npm run test:e2e:extra      # 只跑补充边界
 
 **Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），直到窗口失去再获得焦点；这是 Electron 的运行时 bug，官方在 43.7.6 修复（backport #54462）。「新对话」使用的是原生 `window.confirm`，因此依赖这个修复。
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`、`PRIVACY.md`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
 打包相关的 wrapper 行为：
 
 - `scripts/package.js`：在 Windows 上把 electron-builder 生成 NSIS 卸载器的方式从“运行只含卸载器的中间安装器”改为 electron-builder 自带的 `UninstallerReader` 直接解析中间安装器。受限环境运行 NSIS 中间安装器会报 `Error writing temporary file`，这样绕过去；最终安装包仍是同一个 electron-builder NSIS 模板。
 - `electron-builder.yml`：`electronDist: node_modules/electron/dist` 直接使用已安装的 Electron；`electronLanguages` 只保留 `zh-CN` / `en-US`；`compression: maximum`；`afterPack: scripts/afterPack.js` 删除未使用的 Windows WebGPU 扫描器 DLL（约 26 MB）。
-- 输出目录 `dist/`，Windows 产物为 `Echo Setup 0.1.0.exe` 和 `win-unpacked/`。
+- 输出目录 `dist/`，Windows 产物为 `Echo智能体 Setup 0.1.0.exe` 和 `win-unpacked/`。
 
 ## 2. 目录与职责
 
@@ -84,6 +86,7 @@ scripts/
   package.js            npm run dist：调用 electron-builder；用 UninstallerReader 绕过 NSIS 中间安装器运行
   afterPack.js          打包后删除未使用的 Windows DLL（dxcompiler.dll / dxil.dll）
 LICENSE                 MIT 许可证
+PRIVACY.md              隐私政策
 README.md               用户文档
 Agent.md                本文件
 AGENTS.md               通用入口，指向 Agent.md
@@ -250,7 +253,7 @@ const [agents, settings, chats] = await Promise.all([
 
 ### 4.2 文件
 
-默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
+默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。**Windows 完整性标签（本环境曾踩过的大坑）**：如果项目目录被标成 `Low Mandatory Level`，项目里的 `electron.exe`、`dist` 安装包和 `win-unpacked` 可执行文件会继承 Low；由它们启动的进程也会以 Low 完整性运行，表现为 AppData 写入 `EPERM`、NSIS 报 `Error writing temporary file`，并可能影响 SmartScreen。用 `icacls <路径>` 检查；把 `dist` 与 `node_modules`（含 `app-builder.exe` 等构建辅助程序）设为 Medium（`icacls <目录> /setintegritylevel "(OI)(CI)M" /T`），并用普通（Medium）权限终端构建/启动。否则 electron-builder 调用 `app-builder.exe` 时仍会以 Low 完整性运行并报 `rcedit ... Unable to commit changes`。当前项目已把这两个目录设为 Medium，并把 `.echo-data` 中的 `agents.json`、`chats.json`、`settings.json`、`secrets.json` 复制到 `%APPDATA%\echo-agents`；`.echo-data` 保留作备份。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -469,20 +472,21 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm run test:e2e` 已覆盖并通过：
 
-- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；
+- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
 - 设置保存、模型为原生下拉框（`<select>`，无自由输入）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
 - 单人对话：流式回复、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、页面刷新后记录仍在；不再显示语料字数；
 - 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
-- 应用重启后智能体数据仍在。
+- 应用重启后智能体数据仍在；导出 JSON 的 `generator` 是 `Echo智能体`。
+- 隐私政策与许可证随源码和应用包分发；`LICENSE` 为 MIT。
 
 原生 confirm 输入失效：自动化测试使用 Playwright 的 dialog handler 接受确认框，不能完全模拟 Windows 原生对话框关闭后的键盘焦点；该问题本身已在 Electron 43.7.6 修复，本项目已升级到 43.10.1，需在真实桌面点一次「新对话」做最终确认。
 
-`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「回声 ECHO · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
+`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 临时目录后已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。**注意：直接在当前含中文的项目路径下运行 `dist/win-unpacked/Echo.exe` 会以 0xC0000005 退出**；需使用安装包（默认安装到 ASCII 路径）或复制到 ASCII 路径。NSIS 安装包尚未在干净机器上实际安装/卸载验证；本受控环境只能生成，无法运行安装器。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 和含中文的临时目录后，均已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从含中文路径启动。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；NSIS 安装包尚未在全新系统上实际安装/卸载验证。
 
 仍未验证：
 
@@ -495,7 +499,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ## 12. 已知缺口 / 下一步
 
-1. 在干净/普通 Windows 环境验证 `dist/Echo Setup 0.1.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动；并排查 `win-unpacked/Echo.exe` 在含中文路径下 0xC0000005 退出的问题（当前需复制到 ASCII 路径或安装）。
+1. 在干净/普通 Windows 环境验证 `dist/Echo智能体 Setup 0.1.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动。
 2. 增加双人剧场的对白持久化 / 导出。
 3. 增加单人对白历史列表、搜索、文本导出（当前只有当前对话，清空即空）。
 4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。

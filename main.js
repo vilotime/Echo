@@ -5,6 +5,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { registerIpcHandlers } = require('./main/ipc')
 
+// 界面与安装产品名改为 Echo智能体，但内部应用名保持不变，
+// 这样已有 userData（%APPDATA%\echo-agents）和数据目录不会被切换到新路径。
+app.setName('echo-agents')
+
 function canWriteDirectory(dir) {
   try {
     fs.mkdirSync(dir, { recursive: true })
@@ -102,7 +106,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    title: '回声 ECHO',
+    title: 'Echo智能体',
     backgroundColor: '#F3EFE6',
     autoHideMenuBar: true,
     webPreferences: {

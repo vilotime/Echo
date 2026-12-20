@@ -355,7 +355,7 @@ async function exportAgentDocument(id) {
   return {
     format: AGENT_FORMAT,
     version: AGENT_FORMAT_VERSION,
-    generator: '回声 ECHO',
+    generator: 'Echo智能体',
     exportedAt: new Date().toISOString(),
     agent: portableAgent(agent)
   }
@@ -374,11 +374,11 @@ async function importAgentText(text) {
   try {
     document = JSON.parse(text)
   } catch {
-    throw new Error('这不是有效的 JSON 文件，请选择由「回声」导出的智能体文件。')
+    throw new Error('这不是有效的 JSON 文件，请选择由「Echo智能体」导出的智能体文件。')
   }
 
   if (!isRecord(document) || document.format !== AGENT_FORMAT) {
-    throw new Error('这不是「回声」导出的智能体文件（缺少正确的 format 标识）。')
+    throw new Error('这不是「Echo智能体」导出的智能体文件（缺少正确的 format 标识）。')
   }
   if (document.version !== AGENT_FORMAT_VERSION) {
     throw new Error(

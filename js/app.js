@@ -61,7 +61,7 @@
     })
 
     const title = PAGE_TITLES[state.page]
-    if (title) document.title = '回声 ECHO · ' + title
+    if (title) document.title = 'Echo智能体 · ' + title
 
     const pill = document.getElementById('api-pill')
     const pillText = document.getElementById('api-pill-text')

@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * 回声 ECHO 端到端冒烟测试。
+ * Echo智能体 端到端冒烟测试。
  * 使用真实 Electron + 真实主进程/预加载/渲染层，DeepSeek 替换为本地 mock 服务。
  * 运行前需 npm install（项目依赖）和 .test-tools 内的 playwright-core。
  */
@@ -119,6 +119,7 @@ async function main() {
 
       const info = await page.evaluate(() => ({
         title: document.title,
+        brandName: (document.querySelector('.brand-copy strong') || {}).textContent || '',
         hasEcho: Boolean(window.echo),
         echoKeys: Object.keys(window.echo || {}),
         agentApi: Object.keys((window.echo && window.echo.agents) || {}),
@@ -130,6 +131,8 @@ async function main() {
         apiPill: document.getElementById('api-pill-text').textContent,
         csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]').content
       }))
+      assert.equal(info.title, 'Echo智能体 · 单人对话')
+      assert.equal(info.brandName, 'Echo智能体')
       assert.equal(info.hasEcho, true)
       assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'chats', 'settings'])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
@@ -272,7 +275,7 @@ async function main() {
       const doc = readJson(exportPath)
       assert.equal(doc.format, 'echo-agent')
       assert.equal(doc.version, 1)
-      assert.equal(doc.generator, '回声 ECHO')
+      assert.equal(doc.generator, 'Echo智能体')
       assert.ok(doc.exportedAt)
       assert.deepEqual(Object.keys(doc.agent).sort(), [
         'avatarColor',
