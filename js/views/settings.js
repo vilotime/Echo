@@ -4,6 +4,11 @@
   const Echo = (window.Echo = window.Echo || {})
   Echo.views = Echo.views || {}
 
+  const MODEL_OPTIONS = [
+    { value: 'deepseek-chat', label: 'deepseek-chat' },
+    { value: 'deepseek-reasoner', label: 'deepseek-reasoner' }
+  ]
+
   Echo.views.settings = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--settings'
@@ -54,12 +59,16 @@
       '    <div class="form-grid">' +
       '      <label class="field">' +
       '        <span class="field-label">模型</span>' +
-      '        <input id="settings-model" type="text" autocomplete="off" spellcheck="false" placeholder="deepseek-chat" list="settings-models">' +
-      '        <datalist id="settings-models">' +
-      '          <option value="deepseek-chat"></option>' +
-      '          <option value="deepseek-reasoner"></option>' +
-      '        </datalist>' +
-      '        <span class="hint">deepseek-chat 响应更快，更适合角色对话；reasoner 更慢，也更费 token。</span>' +
+      '        <span class="select-wrap">' +
+      '          <select id="settings-model" aria-describedby="settings-model-hint">' +
+      '            <option value="deepseek-chat">deepseek-chat</option>' +
+      '            <option value="deepseek-reasoner">deepseek-reasoner</option>' +
+      '          </select>' +
+      '          <span class="select-wrap__chevron" aria-hidden="true">' +
+      Echo.icon('chevronDown', 16) +
+      '          </span>' +
+      '        </span>' +
+      '        <span class="hint" id="settings-model-hint">deepseek-chat 响应更快，更适合角色对话；reasoner 更慢，也更费 token。</span>' +
       '      </label>' +
       '      <label class="field">' +
       '        <span class="field-label">API 地址</span>' +
@@ -81,11 +90,11 @@
       '      <ul class="info-list">' +
       '        <li>' +
       Echo.icon('lock', 16) +
-      '<span>智能体、人格设定、聊天语料与设置保存在本机应用数据目录。</span>' +
+      '<span>智能体、身份与角色设定、聊天语料与设置保存在本机应用数据目录。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('upload', 16) +
-      '<span>对话时，人格设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
+      '<span>对话时，身份与角色设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('chat', 16) +
@@ -145,9 +154,34 @@
       refs.feedback.textContent = message
     }
 
+    function renderModelOptions() {
+      const options = MODEL_OPTIONS.slice()
+      if (
+        current.model &&
+        !options.some((option) => option.value === current.model)
+      ) {
+        // 旧版曾允许手动填写代理模型名；这些已保存的值仍保留为选项，避免丢失。
+        options.push({
+          value: current.model,
+          label: current.model + '（当前已保存）'
+        })
+      }
+      refs.model.innerHTML = options
+        .map(
+          (option) =>
+            '<option value="' +
+            Echo.escapeHtml(option.value) +
+            '">' +
+            Echo.escapeHtml(option.label) +
+            '</option>'
+        )
+        .join('')
+      refs.model.value = current.model || MODEL_OPTIONS[0].value
+    }
+
     function renderStatus() {
       refs.baseUrl.value = current.baseUrl
-      refs.model.value = current.model
+      renderModelOptions()
       refs.version.textContent = current.version
       refs.dataDir.textContent = current.dataDir
 
@@ -196,7 +230,7 @@
         return
       }
       if (!model) {
-        setFeedback('请填写模型名称。', 'error')
+        setFeedback('请选择模型。', 'error')
         refs.model.focus()
         return
       }

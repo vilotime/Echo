@@ -16,6 +16,9 @@ release/
 .electron-install.log
 .npm-install.log
 
+# 受限环境下回退使用的本地数据目录
+.echo-data/
+
 # 自动化测试产物
 test/runs/
 test/runs-extra/

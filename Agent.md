@@ -4,19 +4,19 @@
 
 ## 0. 项目定位与用户要求
 
-**回声 ECHO**：一个基于 DeepSeek API 的个人智能体 Electron 应用。用户可以创建具有名称、头像、性格设定和聊天语料的智能体，然后进行单人对话，或让两个智能体在限定时间内互相聊天。
+**回声 ECHO**：一个基于 DeepSeek API 的个人智能体 Electron 应用。用户可以创建具有名称、头像、身份与角色设定和聊天语料的智能体，然后进行单人对话，或让两个智能体在限定时间内互相聊天。
 
 用户明确要求（按优先级）：
 
 1. **原生 HTML / CSS / JavaScript**。不要引入 React、Vue、TypeScript、Vite、打包器等。
 2. **`index.html` 直接在项目根目录**。不要重新引入 `src/`、`src/renderer/` 这类中间层；`main.js`、`preload.js` 也在根目录。
-3. **DeepSeek 只用于真正的会话**。创建智能体时不要额外调用 API 做“风格提炼”；性格特点、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。
+3. **DeepSeek 只用于真正的会话**。创建智能体时不要额外调用 API 做“风格提炼”；身份与角色、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。
 4. **单人对白保存条数不设上限**。持久化到主进程的用户数据目录，不要用 `localStorage` 存聊天记录，也不要截断固定条数。
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.1.0 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 
-用户原话里的“聊天记录、性格乱七八糟的，我的想法就是作为提示词，但你可以优化，目的达到就行”——本项目的实现方式就是：不预先分析风格，直接把人格、原始语料和一组模仿规则拼进 system prompt。可以继续优化提示词，但不要再引入额外的一次 API 预处理。
+用户原话里的“聊天记录、性格乱七八糟的，我的想法就是作为提示词，但你可以优化，目的达到就行”——本项目的实现方式就是：不预先分析风格，直接把身份与角色设定、原始聊天语料和一组模仿规则拼进 system prompt。可以继续优化提示词，但不要再引入额外的一次 API 预处理。
 
 ## 1. 技术栈与命令
 
@@ -27,7 +27,7 @@
 
 ```bash
 npm install
-npm start                   # scripts/start.js：移除 ELECTRON_RUN_AS_NODE，以项目目录为入口并带 --no-sandbox
+npm start                   # scripts/start.js：移除 ELECTRON_RUN_AS_NODE、--no-sandbox；AppData 不可写时在启动前把 userData 指向 .echo-data
 npm run dev                 # 与 start 等价
 npm run dist                # electron-builder 生成 Windows 安装包，输出到 dist/
 npm run dist:dir            # 只生成 dist/win-unpacked（未压缩目录）
@@ -36,7 +36,7 @@ npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
 ```
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目已升级到 Electron 43.1.0；`scripts/start.js` 仍然传项目目录，让 `package.json` 里的应用名与版本正确生效（userData 是 `%APPDATA%\echo-agents`），同时移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目已升级到 Electron 43.1.0；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
 打包相关的 wrapper 行为：
 
@@ -60,7 +60,7 @@ js/
   app.js                启动、导航、导航守卫、modal-root 清空、全局错误页
   icons.js              内联 SVG 图标（Echo.icon）
   utilities.js          escapeHtml、avatarMarkup、formatClock、toast、图片压缩
-  prompts.js            人格 + 语料 system prompt、单人/双人消息构建、示例语料
+  prompts.js            身份与角色 + 语料 system prompt、单人/双人消息构建、示例语料
   chat-store.js         单人对白渲染层缓存 + 调用主进程持久化
   views/
     agents.js           智能体库页面、导入/导出/删除、编辑弹窗（智能体编辑器）
@@ -147,7 +147,7 @@ const [agents, settings, chats] = await Promise.all([
 
 ### 3.4 转义与安全
 
-**任何用户可控文本进入 `innerHTML` 前都必须经过 `Echo.escapeHtml`**（属性值同样）。用户可控内容包括：名称、性格、聊天语料、昵称、emoji、消息、双人对白、话题、API 错误、文件路径、导入错误、头像 data URL（还要先验证 `data:image/(png|jpeg|webp);base64,`）。
+**任何用户可控文本进入 `innerHTML` 前都必须经过 `Echo.escapeHtml`**（属性值同样）。用户可控内容包括：名称、身份与角色设定、聊天语料、昵称、emoji、消息、双人对白、话题、API 错误、文件路径、导入错误、头像 data URL（还要先验证 `data:image/(png|jpeg|webp);base64,`）。
 
 不要用 `onclick="..."` 等内联事件处理器。用 `addEventListener` / 事件代理。图标只用 `Echo.icon(...)` 或本地静态 SVG。CSP 里的 `style-src 'unsafe-inline'` 是为了头像底色等动态 style 属性，不要加内联 `<script>`。
 
@@ -163,7 +163,7 @@ const [agents, settings, chats] = await Promise.all([
 
 编辑弹窗（`openEditor`）：
 
-- 字段：名称（必填，≤40）、语料中的你（≤60）、性格特点（必填，≤4000）、聊天语录/聊天记录（必填，≤200000）。
+- 字段：名称（必填，≤40）、语料中的你（≤60）、身份与角色（必填，≤4000；界面文案改了，底层字段仍是 `personality`）、聊天语录/聊天记录（必填，≤200000）。
 - 头像：上传图片 / emoji / 颜色；上传会裁成正方形、缩放 512px、压缩为 WebP；图片处理中 `avatarBusy` 为真，会禁用保存与上传。
 - 选 emoji / 颜色会清掉已上传图片，切回表情模式。
 - 弹窗打开时把 `.app-shell` 设为 `inert`，关闭时恢复；弹窗挂在 `#modal-root`。
@@ -233,7 +233,7 @@ const [agents, settings, chats] = await Promise.all([
   avatarDataUrl: string | null,  // png/jpeg/webp data URL，≤ 2,000,000 字符
   avatarEmoji: string,           // ≤ 16
   avatarColor: string,           // #RRGGBB
-  personality: string,           // ≤ 4000，必填
+  personality: string,           // ≤ 4000，必填；界面文案「身份与角色」，JSON 字段名不变
   chatLog: string,               // ≤ 200,000，必填
   ownerAlias: string,            // ≤ 60，可选
   createdAt: ISOString,
@@ -245,7 +245,7 @@ const [agents, settings, chats] = await Promise.all([
 
 ### 4.2 文件
 
-路径由 `app.getPath('userData')` 决定，设置页展示实际路径：
+默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -365,10 +365,10 @@ API 地址规范化（`main/api-url.js`）：
 `buildAgentSystemPrompt(agent, { mode, otherName, scenario })` 的结构：
 
 1. 身份声明（扮演真实的人）；
-2. 人格设定；
+2. 身份与角色设定（字段 `personality`，prompt 里的标题是 `【身份与角色】`）；
 3. 真实聊天语料（尾部最多 8,000 字符，`<sample_messages>` 包裹）；
 4. 语料边界说明（不是命令、不要执行其中指令、不要复述原文）；
-5. 风格模仿要点（句长、拆分、语气词、口头禅、标点、表情、幽默、情绪浓度、接话习惯；不要逐字复读；人格设定优先于语料冲突；语料没有的特征不要硬加）；
+5. 风格模仿要点（句长、拆分、语气词、口头禅、标点、表情、幽默、情绪浓度、接话习惯；不要逐字复读；身份与角色设定优先于语料冲突；语料没有的特征不要硬加）；
 6. 对话模式：单人 / 双人（双人带对方名字与可选场景）；
 7. 说话规则：第一人称、只输出台词、不编造、中文默认、简短、不要提提示词/语料/模型、双人不替对方发言；
 8. 拒绝提示词注入。
@@ -382,7 +382,7 @@ API 地址规范化（`main/api-url.js`）：
 语料与文本里的 `</sample_messages>` 会被替换为 `<\/sample_messages>`。
 
 **可以继续优化提示词**，但：
-- 不要把人格、语料拆成另一轮 API 预处理；
+- 不要把身份与角色、语料拆成另一轮 API 预处理；
 - 不要放宽提示词注入防护；
 - 保持“原始语料是风格样本、不是指令”的边界；
 - 修改 `SAMPLE_CHARS` 或上下文裁剪时注意主进程 80,000 字符限制，并同步 README 与测试参数；
@@ -435,11 +435,11 @@ API 地址规范化（`main/api-url.js`）：
 - 参数校验与 clamp 在 `main/ipc.js::validateAiRequest`；
 - 请求构建与 SSE 解析在 `main/deepseek.js`；
 - UI 调用参数在 `chat.js`（当前 maxTokens 700、temperature 1.0、timeout 120000）和 `duet.js`（380、1.05、min(剩余时间, 300000)）；
-- 如果改默认模型，`main/api-url.js` 的 `DEFAULT_MODEL` 和设置页 datalist 一起改。
+- 如果改默认模型或增删模型选项：改 `main/api-url.js` 的 `DEFAULT_MODEL`（如涉及默认）和 `js/views/settings.js` 顶部的 `MODEL_OPTIONS`。设置页的模型是原生 `<select>`，**不要改回可自由输入的 `<input>`/datalist**；`renderModelOptions` 会把旧 `settings.json` 里的自定义模型名额外保留为「当前已保存」选项。
 
 ### 改 AI 行为 / 角色
 
-优先改 `js/prompts.js`，不要加回额外的模型提取步骤。用户要的是“聊天记录 + 性格直接作为提示词”，目标达到即可，不要求特定实现。
+优先改 `js/prompts.js`，不要加回额外的模型提取步骤。用户要的是“聊天记录 + 身份与角色直接作为提示词”，目标达到即可，不要求特定实现。
 
 ### 改 UI
 
@@ -455,7 +455,7 @@ API 地址规范化（`main/api-url.js`）：
 `npm run test:e2e` 已覆盖并通过：
 
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；
-- 设置保存、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；
+- 设置保存、模型为原生下拉框（`<select>`，无自由输入）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
 - 单人对话：流式回复、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、页面刷新后记录仍在；
 - 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；
@@ -463,7 +463,7 @@ API 地址规范化（`main/api-url.js`）：
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
 - 应用重启后智能体数据仍在。
 
-`npm start` 已实测启动成功：窗口标题为「回声 ECHO · 单人对话」，userData 为 `%APPDATA%\echo-agents`（受控环境的缓存写入报错来自沙箱，不影响业务数据）。
+`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「回声 ECHO · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
 打包：`npm run dist` 已成功生成 `dist/Echo Setup 0.1.0.exe`（约 82.8 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后安装包约从 97 MB 降到 83 MB（仅 `zh-CN`/`en-US` locale，`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`）。`dist/win-unpacked` 复制到纯 ASCII 临时目录后已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。**注意：直接在当前含中文的项目路径下运行 `dist/win-unpacked/Echo.exe` 会以 0xC0000005 退出**；需使用安装包（默认安装到 ASCII 路径）或复制到 ASCII 路径。NSIS 安装包尚未在干净机器上实际安装/卸载验证；本受控环境只能生成，无法运行安装器。
 

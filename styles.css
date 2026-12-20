@@ -788,6 +788,53 @@ select:focus-visible,
   opacity: 0.7;
 }
 
+.select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.select-wrap select {
+  width: 100%;
+  padding: 11px 40px 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.7;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.select-wrap select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(195, 86, 53, 0.08);
+}
+
+.select-wrap select:focus-visible {
+  outline: none;
+}
+
+.select-wrap select:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.select-wrap__chevron {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: inline-flex;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
 .field__head {
   display: flex;
   flex-wrap: wrap;

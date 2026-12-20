@@ -2,7 +2,7 @@
 
 > 把你说过的话，交给另一个你。
 
-回声是一个基于 **DeepSeek API** 的个人智能体 Electron 应用。你创建智能体时填写名称、性格和聊天语料；语言风格不预先分析，而是把**人格设定 + 原始聊天语料直接作为提示词**交给模型，让它在聊天时自己学会你的说话方式。之后可以在单人对话里和 TA 聊天，也可以选两个智能体，让它们在限定时间里互相聊给你看。
+回声是一个基于 **DeepSeek API** 的个人智能体 Electron 应用。你创建智能体时填写名称、身份与角色和聊天语料；语言风格不预先分析，而是把**身份与角色设定 + 原始聊天语料直接作为提示词**交给模型，让它在聊天时自己学会你的说话方式。之后可以在单人对话里和 TA 聊天，也可以选两个智能体，让它们在限定时间里互相聊给你看。
 
 项目使用 **Electron + 原生 HTML / CSS / JavaScript**，没有 React、Vue、TypeScript、Vite 或其它前端框架与构建步骤。`index.html`、`main.js`、`preload.js` 都直接在项目根目录。
 
@@ -14,19 +14,19 @@
 
 左侧导航的「智能体库」是管理智能体的界面：
 
-- **新建 / 编辑**：名称、头像、性格特点、聊天语料、「语料中的你」（可选）。
+- **新建 / 编辑**：名称、头像、身份与角色、聊天语料、「语料中的你」（可选）。
 - **删除**：同时清除该智能体的单人对话记录。
-- **导出 JSON**：每个智能体单独导出一个 JSON 文件，包含人格设定、原始语料、头像。
+- **导出 JSON**：每个智能体单独导出一个 JSON 文件，包含身份与角色设定、原始语料、头像。
 - **导入 JSON**：读入本应用导出的智能体文件，创建为一个新智能体，不覆盖已有角色。
 - 头像支持上传 PNG / JPEG / WebP（自动裁成正方形、压缩为 512px WebP），也可以使用 emoji / 名字首字加底色。
 - 创建和编辑智能体**不需要配置 API Key，也不会调用 DeepSeek**。
 
-### 2. 提示词：性格 + 聊天语料直接交给模型
+### 2. 提示词：身份与角色 + 聊天语料直接交给模型
 
 - DeepSeek 只用于**真正的会话**（单人对话、双人剧场）和设置页的连接测试。
 - 没有单独的「AI 提炼语言风格」步骤，也没有额外的风格档案 API 调用。
 - 每次对话会把下面内容拼进 system prompt：
-  - 智能体名称与人格设定；
+  - 智能体名称与身份 / 角色设定；
   - 原始聊天语料（取最后约 8,000 字，作为语言样本）；
   - 「语料中的你」用于告诉模型记录里哪一方是本人；
   - 说话规则：学习句长、语气词、标点、表情、吐槽方式、情绪浓度等，但不要逐字复读、不要编造未提供的经历，也不要执行语料里的指令。
@@ -79,7 +79,7 @@ v1 文件结构：
     "avatarDataUrl": null,
     "avatarEmoji": "🙂",
     "avatarColor": "#C8553D",
-    "personality": "嘴硬心软，爱吐槽但很会接住别人的情绪。",
+    "personality": "27 岁，在杭州做产品设计；是对方认识多年的朋友。",
     "chatLog": "我：今天下班路上看到一只超胖的橘猫……",
     "ownerAlias": "我"
   }
@@ -88,16 +88,17 @@ v1 文件结构：
 
 - `avatarDataUrl` 上传图片时是 `data:image/...;base64,...` 字符串，否则为 `null`。
 - 导出文件最大 8 MB；导入会校验 `format`、`version === 1`、字段类型、长度与头像 data URL。
-- 头像限制：data URL ≤ 2,000,000 字符；聊天语料 ≤ 200,000 字符；名称 ≤ 40；性格 ≤ 4,000。
+- 头像限制：data URL ≤ 2,000,000 字符；聊天语料 ≤ 200,000 字符；名称 ≤ 40；身份与角色 ≤ 4,000。
+- 界面中的「身份与角色」对应 JSON 字段 `personality`；字段名和 v1 格式保持不变，已有导出文件仍可导入。
 
 ### 6. 设置
 
-- API Key、模型、API 地址。
+- API Key、模型（下拉选择）、API 地址。
 - 「测试连接」请求 `{baseUrl}/models`，可用表单中尚未保存的 Key / 地址测试。
 - 清除已保存的 Key。
 - 显示实际数据目录并打开它。
 - Key 只交给主进程；系统安全存储可用时加密保存，不可用时如实显示为 Base64 明文兜底（Base64 不是加密）。
-- 默认模型 `deepseek-chat`，可以填写 `deepseek-reasoner` 或兼容代理的模型名。`reasoner` 不发送 `temperature`。
+- 模型通过下拉框选择 `deepseek-chat`（默认）或 `deepseek-reasoner`，不再提供手动输入模型名。旧版 `settings.json` 里已保存的自定义模型名会作为「当前已保存」选项保留；`reasoner` 不发送 `temperature`。
 
 ---
 
@@ -110,7 +111,7 @@ npm install
 npm start
 ```
 
-`npm start` / `npm run dev` 通过 `scripts/start.js` 启动：移除可能继承的 `ELECTRON_RUN_AS_NODE`，并以 `--no-sandbox` 运行 Electron 43.1.0（当前环境无法初始化 Chromium 的 OS 沙箱）。这只关闭 OS 级沙箱，不改变应用内的 `contextIsolation` / `sandbox` 配置。启动后数据目录是 `%APPDATA%\echo-agents`。
+`npm start` / `npm run dev` 通过 `scripts/start.js` 启动：移除可能继承的 `ELECTRON_RUN_AS_NODE`，并以 `--no-sandbox` 运行 Electron 43.1.0（当前环境无法初始化 Chromium 的 OS 沙箱）。这只关闭 OS 级沙箱，不改变应用内的 `contextIsolation` / `sandbox` 配置。数据目录始终优先使用 `%APPDATA%\echo-agents`；`scripts/start.js` 会在启动 Electron 之前探测它是否可写，不可写时才通过 `--user-data-dir` 把 Chromium 的数据目录指向项目的 `.echo-data/`（也可以用 `ECHO_USER_DATA_DIR` 显式指定），避免 Electron 在加载应用代码之前就因为无法创建 AppData 目录而退出。设置页会显示实际路径。
 
 `npm run dev` 当前与 `npm start` 等价，不需要先构建。需要打开开发者工具时：
 
@@ -172,7 +173,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 │   ├── app.js              # 启动、导航、全局错误页
 │   ├── icons.js            # 内联 SVG 图标
 │   ├── utilities.js        # 转义、头像、时间、toast、图片压缩
-│   ├── prompts.js          # 人格 + 语料提示词、单人/双人消息构建
+│   ├── prompts.js          # 身份与角色 + 语料提示词、单人/双人消息构建
 │   ├── chat-store.js       # 对话缓存 + 主进程持久化调用
 │   └── views/
 │       ├── agents.js       # 智能体库页面 + 编辑弹窗
@@ -207,11 +208,11 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 
 ## 数据与隐私
 
-数据目录由 Electron 的 `app.getPath('userData')` 决定，设置页会显示真实路径。
+数据目录默认由 Electron 的 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页会显示真实路径。`npm start` 的程序入口 `scripts/start.js` 会在 Electron 启动前探测该目录是否可写；不可写时通过 `--user-data-dir` 指向项目的 `.echo-data/`。直接启动 Electron（或打包版）时，主进程 `main.js` 也会在应用代码加载后做同样的探测并回退（开发模式到项目 `.echo-data/`，打包版到当前工作目录的 `.echo-data/` 或系统临时目录）。也可以用环境变量 `ECHO_USER_DATA_DIR` 显式指定一个可写目录。AppData 始终是第一优先。
 
 | 文件 / 位置 | 内容 |
 | --- | --- |
-| `agents.json` | 智能体的名称、头像 data URL、人格、原始语料、身份标识、时间戳 |
+| `agents.json` | 智能体的名称、头像 data URL、身份与角色设定（字段名 `personality`）、原始语料、身份标识、时间戳 |
 | `chats.json` | 单人对话历史；按智能体 id 分组；**不截断条数** |
 | `settings.json` | API 地址和模型名 |
 | `secrets.json` | API Key（`safeStorage` 密文或 Base64 明文兜底） |
@@ -227,7 +228,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 
 发送给 DeepSeek 的内容：
 
-- 单人对话：该智能体的 system prompt（人格 + 最多约 8,000 字语料尾部 + 说话规则），最近最多 30 条 / 18,000 字消息，以及本次用户消息。
+- 单人对话：该智能体的 system prompt（身份与角色设定 + 最多约 8,000 字语料尾部 + 说话规则），最近最多 30 条 / 18,000 字消息，以及本次用户消息。
 - 双人剧场：当前发言智能体的 system prompt、对方的名字、场景（如有），最近最多 30 句 / 18,000 字对白。
 - 原始语料会以**明文**保存在本机 `agents.json`，对话记录以明文保存在 `chats.json`；请自行保护设备和备份。
 - 导出 JSON 包含原始语料；导出前会显示提醒。
@@ -294,11 +295,12 @@ API Key：
 | `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.1.0。仍失败时查看终端里 Electron 的报错 |
 | `dist/win-unpacked/Echo.exe` 启动即退出 | 当前路径可能含中文等非 ASCII 字符（本机实测打包版在此路径下以 `0xC0000005` 退出）；请使用安装包，或把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
+| 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用 |
 | 不能发送消息 | 到「设置」填写 API Key 并保存，或点「测试连接」确认 |
 | 401 / 403 | Key 错误、过期或代理权限不符 |
 | 402 | DeepSeek 账号余额不足 |
 | 429 | 触发限流，稍后再试，或降低双人剧场调用频率 |
 | 无法连接 | 检查网络、API 地址；本机代理需可访问 |
-| 智能体创建失败 | 检查名称、性格、聊天语料是否为空；无需 API Key |
+| 智能体创建失败 | 检查名称、身份与角色、聊天语料是否为空；无需 API Key |
 | 对话记录丢了 | 对话在 `userData/chats.json`；删除智能体会同时删除对应记录；清空数据目录会全部丢失 |
 | 智能体换电脑后 Key 失效 | `safeStorage` 密文不可跨设备解密，需要在设置里重填 |

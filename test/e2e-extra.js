@@ -149,7 +149,7 @@ async function main() {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-form')
       await page.fill('#settings-base-url', baseUrl)
-      await page.fill('#settings-model', 'deepseek-reasoner')
+      await page.selectOption('#settings-model', 'deepseek-reasoner')
       await page.fill('#settings-api-key', TEST_KEY)
       await page.click('#settings-save')
       await page.waitForFunction(() =>

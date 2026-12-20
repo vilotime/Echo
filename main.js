@@ -1,8 +1,97 @@
 'use strict'
 
 const { app, BrowserWindow, session } = require('electron')
+const fs = require('node:fs')
 const path = require('node:path')
 const { registerIpcHandlers } = require('./main/ipc')
+
+function canWriteDirectory(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const probe = path.join(dir, `.echo-write-probe-${process.pid}`)
+    fs.writeFileSync(probe, 'ok')
+    fs.rmSync(probe, { force: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 确定 userData 目录。
+ *
+ * 在受限终端/沙箱里（例如我们的自动化环境），Electron 子进程可能无权写
+ * %APPDATA%\echo-agents，导致保存设置时报 EPERM。这里先验证默认目录是否
+ * 可写；不可写时回退到项目/工作目录下的 .echo-data，或临时目录。
+ * 也可以用环境变量 ECHO_USER_DATA_DIR 显式指定数据目录。
+ */
+function trySetUserData(dir) {
+  try {
+    app.setPath('userData', dir)
+    return true
+  } catch (error) {
+    console.warn(
+      `[echo] 无法设置数据目录（${dir}）：${error && error.message ? error.message : error}`
+    )
+    return false
+  }
+}
+
+function configureDataDirectory() {
+  const explicit = String(process.env.ECHO_USER_DATA_DIR || '').trim()
+  if (explicit) {
+    trySetUserData(path.resolve(explicit))
+    return
+  }
+
+  let current = ''
+  try {
+    current = app.getPath('userData')
+  } catch (error) {
+    console.warn(
+      `[echo] 无法读取默认数据目录：${error && error.message ? error.message : error}`
+    )
+    return
+  }
+  if (canWriteDirectory(current)) return
+
+  const candidates = []
+  if (app.isPackaged) {
+    candidates.push(path.join(process.cwd(), '.echo-data'))
+    try {
+      candidates.push(path.join(app.getPath('temp'), 'echo-agents'))
+    } catch {
+      // 无法读取临时目录时跳过。
+    }
+  } else {
+    try {
+      candidates.push(path.join(app.getAppPath(), '.echo-data'))
+    } catch {
+      // 无法读取应用目录时跳过。
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (canWriteDirectory(candidate) && trySetUserData(candidate)) {
+      console.warn(
+        `[echo] 默认数据目录不可写（${current}），已改用 ${candidate}。`
+      )
+      return
+    }
+  }
+
+  console.error(
+    `[echo] 数据目录不可写（${current}），回退目录也不可用；保存设置会失败。可用 ECHO_USER_DATA_DIR 指定可写目录。`
+  )
+}
+
+try {
+  configureDataDirectory()
+} catch (error) {
+  console.warn(
+    `[echo] 数据目录探测失败，继续使用 Electron 默认目录：${error && error.message ? error.message : error}`
+  )
+}
 
 let mainWindow = null
 

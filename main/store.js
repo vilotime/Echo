@@ -79,6 +79,16 @@ async function writeJsonFile(filePath, value) {
     await fs.rename(tempPath, filePath)
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => undefined)
+    if (
+      error &&
+      (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'EROFS')
+    ) {
+      const wrapped = new Error(
+        `无法写入本机数据目录（${dataDir()}）：${error.code}。请检查目录权限，或设置环境变量 ECHO_USER_DATA_DIR 指向一个可写目录。`
+      )
+      wrapped.code = error.code
+      throw wrapped
+    }
     throw error
   }
 }
@@ -201,7 +211,7 @@ async function saveAgent(input) {
     }
 
     const name = boundedText(input.name, '名称', 40, true)
-    const personality = boundedText(input.personality, '性格特点', 4000, true)
+    const personality = boundedText(input.personality, '身份与角色', 4000, true)
     const chatLog = boundedText(
       input.chatLog,
       '聊天语录 / 聊天记录',

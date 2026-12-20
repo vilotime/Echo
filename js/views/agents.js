@@ -37,7 +37,7 @@
       '  <div>' +
       '    <p class="eyebrow">AGENT LIBRARY · 你的角色库</p>' +
       '    <h1>智能体库</h1>' +
-      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。性格特点与聊天语料会直接成为提示词，让 TA 在对话里学会你说话的方式。</p>' +
+      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。身份与角色、聊天语料会直接成为提示词，让 TA 在对话里学会你说话的方式。</p>' +
       '  </div>' +
       '  <div class="page-actions">' +
       '    <button class="btn btn-ghost" type="button" id="import-agent-btn">' +
@@ -180,7 +180,7 @@
       const confirmed = window.confirm(
         '导出「' +
           agent.name +
-          '」？\n\n导出的 JSON 会包含这个智能体的人格设定和聊天语料，请只保存到安全的位置。'
+          '」？\n\n导出的 JSON 会包含这个智能体的身份与角色设定和聊天语料，请只保存到安全的位置。'
       )
       if (!confirmed) return
 
@@ -377,8 +377,8 @@
         '    </div>' +
         '    <p class="hint form-hint">粘贴完整聊天记录时，用「语料中的你」告诉 AI 哪一行是你；只粘贴本人消息时可以不填。</p>' +
         '    <label class="field">' +
-        '      <span class="field-label">性格特点 <em>必填</em></span>' +
-        '      <textarea id="editor-personality" rows="3" maxlength="4000" placeholder="例如：嘴硬心软，爱吐槽但很会接住别人的情绪，遇到正事时会突然认真。">' +
+        '      <span class="field-label">身份与角色 <em>必填</em></span>' +
+        '      <textarea id="editor-personality" rows="3" maxlength="4000" placeholder="例如：27 岁，在杭州做产品设计；是对方认识多年的朋友。">' +
         Echo.escapeHtml(initial.personality) +
         '</textarea>' +
         '    </label>' +
@@ -527,7 +527,7 @@
           return
         }
         if (!personality) {
-          showFormError('请填写性格特点。')
+          showFormError('请填写身份与角色。')
           refs.personality.focus()
           return
         }
