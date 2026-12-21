@@ -218,6 +218,19 @@ select option:checked {
 /* 应用外壳                                                            */
 /* ------------------------------------------------------------------ */
 
+.window-drag {
+  display: none;
+}
+
+html.has-window-controls-overlay .window-drag {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 100;
+  display: block;
+  height: 32px;
+  -webkit-app-region: drag;
+}
+
 .app-shell {
   position: relative;
   display: flex;

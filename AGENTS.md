@@ -19,7 +19,7 @@
 9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持紧凑**，不再单独占满一行；API 卡片不要把剩余高度拉成底部大块留白。窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
 10. **外观设置**：默认跟随系统，可选浅色 / 深色。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；整个页面的背景光影要连续贯穿导航与内容区，不能只留在侧栏。深色模式使用深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次；自己的头像使用 `--me-avatar-bg`，不要与气泡同色。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
 11. **底部悬浮提示**：圆角统一使用 `--radius-button`（当前 14px），不要继续用 999px 胶囊或整条绿色底；成功提示使用暖色墨底和鼠尾草色小圆点 / 边框，错误提示使用暗红底和浅红小圆点，深浅色都要可读。
-12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。`document.title` 仍保留用于窗口标题。
+12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。**系统窗口标题栏（Windows 顶栏）使用无框模式**：应用图标和标题文字都不显示；Windows / Linux 通过 `titleBarStyle: 'hidden'` + 透明 `titleBarOverlay` 只保留右上角原生最小化 / 最大化 / 关闭按钮，顶部 32px 由透明 `.window-drag` 承担拖拽。`BrowserWindow` 的 `title` 与页面 `<title>` / `document.title` 都保持为空，主进程拦截 `page-title-updated`；不要恢复原生标题栏、按页面写 `document.title` 或 `PAGE_TITLES`。产品显示名仍由界面内品牌区和打包元数据承担。
 13. **历史场次悬浮框**：`.history-modal` 纵向铺满可用高度（`height: calc(100vh - 68px)`），`.history-body` 保留内部滚动；不要把弹窗缩回内容高度。
 14. **双人剧场 A/B 选择框**：视觉主框就是 `<select>` 本身，A/B 角标和箭头叠在框内；展开的 picker 必须与主框同宽、离主框 6px，与设置页的模型下拉框一致。不要把 `.cast-pick` 再做成一圈额外边框，否则展开列表会贴着主框且比它窄。
 15. **双人剧场倒计时框**：直接沿用双人舞台背景（透明底、细边框、大号衬线数字），文字与边框随浅 / 深色主题变化，不要单独铺底色、不要加阴影；窄窗口下随网格和字号收缩。
@@ -132,6 +132,7 @@ AGENTS.md               本文件
   - `ctx.consumeOpenAgentEditor()` → 智能体库工厂读取一次自动打开信号
 - `state.page` 变化时，`app.js` 会重建页面视图；需要跨页面存在的数据放在 `ctx` 或主进程存储里。
 - 离开正在生成的单人对白时 `chat.js` 的 `beforeLeave` 会确认；双人剧场运行中离开同样会确认。
+- 系统标题栏使用无框模式：`main.js` 在 Windows / Linux 上建窗时使用 `titleBarStyle: 'hidden'` 和透明 `titleBarOverlay`（只保留原生窗口控制按钮），`title: ''` 并监听 `page-title-updated` 阻止页面标题写回；`index.html` 的 `<title>` 为空，渲染层不再维护按页面的窗口标题。Window Controls Overlay 生效时 `js/app.js` 给根元素加 `has-window-controls-overlay`，显示顶部 32px 的 `.window-drag` 透明拖拽区；顶栏区域不要放需要点击的交互元素。
 
 ### 3.2 启动流程
 
@@ -502,7 +503,7 @@ API 地址规范化（`main/api-url.js`）：
 
 1. 新建 `js/views/<name>.js`，返回 `{ element, mounted?, beforeLeave?, destroy? }`。
 2. 在 `index.html` 的 views 之后、`app.js` 之前加载。
-3. 侧边栏 `data-nav` 按钮；`js/app.js` 的 `PAGE_TITLES`；`Echo.views` 注册。
+3. 侧边栏 `data-nav` 按钮；`js/app.js` 的页面切换与 `Echo.views` 注册；不要新增窗口标题映射（系统标题栏保持隐藏、无图标和文字）。
 4. 需要主进程能力时同步 `main/ipc.js`、`preload.js` 的通道与方法。
 5. 如果新增根目录脚本/文件，改 `electron-builder.yml` 的 `files`。
 
@@ -540,6 +541,7 @@ API 地址规范化（`main/api-url.js`）：
 - 主题使用 `<html data-theme="light|dark">`，而不是 `@media (prefers-color-scheme: dark)` 直接控制颜色。`js/theme.js` 在 `<head>` 根据 localStorage 的 `echo.theme` 与 `prefers-color-scheme` 预设，`app.js::boot` 用 `settings.theme` 同步；设置页切换时调用 `window.EchoTheme.apply`。`nativeTheme.themeSource` 只负责主进程原生主题与窗口背景，不要依赖它驱动渲染层 CSS（实测当前 Electron 的 renderer matchMedia 不会随它变化）。
 - 深色变量与覆盖写在 `:root[data-theme="dark"]` 下，使用 CSS nesting；浅色变量在 `:root`。浅色模式主背景用 `--ambient-*`（暖色低白），全局 `.app-shell` 承载横跨侧栏与内容区的连续径向光；不要把光影只放回 `.sidebar::before/after`。浅色模式侧栏是暖色半透明底、深色文字，深色模式侧栏保持深色；深色用户自己的消息气泡必须使用 `--user-bubble-bg`，不要复用 `--ink`。
 - 选中的智能体/话题行 hover 必须保留选中底色（`--selected-bg`/`--selected-border`）；已经存在按话题缓存与 `peekThread`/预取逻辑，避免切换时 `.chat-loading` 闪一下。
+- 系统窗口标题栏（Windows 顶栏）整体隐藏，应用图标和文字都不显示，仅保留右上角原生窗口控制按钮；Windows / Linux 使用 `titleBarStyle: 'hidden'` + 透明 `titleBarOverlay`，顶部 `.window-drag` 提供拖拽区域。不要恢复原生标题栏、按页面设置 `document.title`，也不要在渲染层写回 `Echo智能体 · 单人对话` 这类标题。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -553,7 +555,7 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm run test:e2e` 已覆盖并通过：
 
-- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
+- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；系统标题栏为无框模式（`document.title` 与 `BrowserWindow.getTitle()` 均为空，切到设置页后仍为空），窗口控制覆盖层可见且顶部 `.window-drag` 为 `drag` 区域，界面品牌名仍是「Echo智能体」；
 - 设置保存、外观与 API 同列且外观位于 API 上方并保持紧凑、API 卡片底部无大块留白、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
 - 外观与界面：默认 `theme: 'system'` 且 `nativeTheme.themeSource === 'system'`；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角、暖色墨底和鼠尾草色小圆点；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
@@ -567,11 +569,11 @@ API 地址规范化（`main/api-url.js`）：
 
 确认弹窗：自动化测试在 `launchApp` / `attach` 中替换主进程 `dialog.showMessageBoxSync`，记录并断言标题 `Echo-hint` 后自动返回「确定」。不要再依赖 Playwright 的 `dialog` 事件（它只捕获 `window.alert/confirm`）；测试中也不应再出现 `window.confirm()`。
 
-`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
+`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（系统标题栏无图标和文字），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,295 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,821 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`；最终打包版在单人对话和设置页的 `document.title` 与 `BrowserWindow.getTitle()` 均为空，Window Controls Overlay 可见且顶部 `.window-drag` 为 `drag` 区域。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
 
-Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,634,245 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,634,690 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
 
 仍未验证：
 

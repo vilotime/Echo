@@ -153,10 +153,47 @@ async function main() {
         titleAttrs: document.querySelectorAll('[title]').length,
         themePreference: window.EchoTheme && window.EchoTheme.get(),
         dataTheme: document.documentElement.dataset.theme,
-        csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]').content
+        csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]').content,
+        windowOverlay: (() => {
+          const overlay = navigator.windowControlsOverlay
+          if (!overlay) return null
+          const rect = overlay.getTitlebarAreaRect()
+          return {
+            visible: overlay.visible,
+            width: rect.width,
+            height: rect.height
+          }
+        })(),
+        windowDrag: (() => {
+          const drag = document.querySelector('.window-drag')
+          if (!drag) return null
+          const style = getComputedStyle(drag)
+          return {
+            display: style.display,
+            region: style.getPropertyValue('-webkit-app-region'),
+            height: drag.getBoundingClientRect().height
+          }
+        })()
       }))
-      assert.equal(info.title, 'Echo智能体 · 单人对话')
+      assert.equal(info.title, '', '页面标题不应写入系统顶栏')
       assert.equal(info.brandName, 'Echo智能体')
+      const nativeTitle = await app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        return win ? win.getTitle() : null
+      })
+      assert.equal(nativeTitle, '', '系统标题栏已隐藏，窗口标题应为空')
+      if (process.platform === 'win32' || process.platform === 'linux') {
+        assert.ok(
+          info.windowOverlay && info.windowOverlay.visible,
+          '应启用 Window Controls Overlay，只保留右上角原生窗口按钮'
+        )
+        assert.ok(info.windowOverlay.width > 0)
+        assert.ok(info.windowOverlay.height >= 30)
+        assert.ok(info.windowDrag, '应渲染顶部窗口拖拽区域')
+        assert.equal(info.windowDrag.display, 'block')
+        assert.equal(info.windowDrag.region, 'drag', '顶部区域应使用 drag 拖拽窗口')
+        assert.ok(info.windowDrag.height >= 28)
+      }
       assert.equal(info.hasEcho, true)
       assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'dialog', 'history', 'settings'])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
@@ -212,6 +249,7 @@ async function main() {
     await step('设置页：保存 API 设置并测试连接', async () => {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-form')
+      assert.equal(await page.title(), '', '切换到设置页后系统顶栏文字仍应为空')
       const initial = await page.evaluate(() => {
         const appearance = document
           .getElementById('appearance-panel')

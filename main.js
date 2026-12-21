@@ -105,15 +105,32 @@ const WINDOW_BACKGROUND = {
   dark: '#14110E'
 }
 
+// Windows / Linux 使用无文字、无图标的无框标题栏，并在右上角保留原生窗口按钮。
+// 顶部 32px 由渲染层的 .window-drag 提供透明拖拽区域，透明覆盖层不遮挡页面背景。
+const WINDOW_CONTROLS_HEIGHT = 32
+const useWindowControlsOverlay =
+  process.platform === 'win32' || process.platform === 'linux'
+
 function effectiveWindowBackground() {
   return nativeTheme.shouldUseDarkColors
     ? WINDOW_BACKGROUND.dark
     : WINDOW_BACKGROUND.light
 }
 
-function syncWindowBackground() {
+function windowControlsOverlay() {
+  return {
+    color: '#00000000',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#f0e9dc' : '#2c251e',
+    height: WINDOW_CONTROLS_HEIGHT
+  }
+}
+
+function syncWindowChrome() {
   if (!mainWindow || mainWindow.isDestroyed()) return
   mainWindow.setBackgroundColor(effectiveWindowBackground())
+  if (useWindowControlsOverlay) {
+    mainWindow.setTitleBarOverlay(windowControlsOverlay())
+  }
 }
 
 function createWindow() {
@@ -123,8 +140,14 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    title: 'Echo智能体',
+    title: '',
     backgroundColor: effectiveWindowBackground(),
+    ...(useWindowControlsOverlay
+      ? {
+          titleBarStyle: 'hidden',
+          titleBarOverlay: windowControlsOverlay()
+        }
+      : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -134,6 +157,13 @@ function createWindow() {
       backgroundThrottling: false,
       spellcheck: false
     }
+  })
+
+  // 系统标题栏按用户要求只保留窗口图标和窗口控制按钮，不显示任何文字。
+  // 页面切换也不能重新把 document.title 写回系统标题栏。
+  mainWindow.webContents.on('page-title-updated', (event) => {
+    event.preventDefault()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('')
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -160,7 +190,7 @@ app.whenReady().then(async () => {
   } catch {
     nativeTheme.themeSource = 'system'
   }
-  nativeTheme.on('updated', syncWindowBackground)
+  nativeTheme.on('updated', syncWindowChrome)
 
   // 本应用不需要任何系统权限；所有文件读写都由主进程完成。
   session.defaultSession.setPermissionCheckHandler(() => false)

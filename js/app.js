@@ -1,14 +1,14 @@
 (function () {
   'use strict'
 
-  const Echo = (window.Echo = window.Echo || {})
-
-  const PAGE_TITLES = {
-    chat: '单人对话',
-    duet: '双人剧场',
-    agents: '智能体库',
-    settings: '设置'
+  // Windows / Linux 的无框标题栏使用 Window Controls Overlay：
+  // 系统图标和标题文字都不显示，只保留右上角原生窗口按钮；
+  // 渲染层用 .window-drag 提供顶部透明拖拽区域。
+  if (navigator.windowControlsOverlay) {
+    document.documentElement.classList.add('has-window-controls-overlay')
   }
+
+  const Echo = (window.Echo = window.Echo || {})
 
   const state = {
     agents: [],
@@ -59,9 +59,6 @@
       if (active) button.setAttribute('aria-current', 'page')
       else button.removeAttribute('aria-current')
     })
-
-    const title = PAGE_TITLES[state.page]
-    if (title) document.title = 'Echo智能体 · ' + title
 
     const pill = document.getElementById('api-pill')
     const pillText = document.getElementById('api-pill-text')
