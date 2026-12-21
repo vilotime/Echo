@@ -1,5 +1,523 @@
-# AGENTS.md
+# Agent.md
 
-本项目的 AI 协作文档按用户要求命名为 [Agent.md](./Agent.md)，请先完整阅读该文件再修改代码。
+给接手本项目的 AI 编程助手。请先读完本文件再修改代码。
 
-两个硬约束：使用原生 HTML / CSS / JavaScript，不引入前端框架或构建器；`index.html` 直接位于项目根目录。
+## 0. 项目定位与用户要求
+
+**Echo智能体**：一个基于 DeepSeek API 的个人智能体 Electron 应用。用户可以创建具有名称、头像、身份与角色设定和聊天语料的智能体，然后进行单人对话，或让两个智能体在限定时间内互相聊天。
+
+用户明确要求（按优先级）：
+
+1. **原生 HTML / CSS / JavaScript**。不要引入 React、Vue、TypeScript、Vite、打包器等。
+2. **`index.html` 直接在项目根目录**。不要重新引入 `src/`、`src/renderer/` 这类中间层；`main.js`、`preload.js` 也在根目录。
+3. **DeepSeek 只用于真正的会话**。创建智能体时不要额外调用 API 做“风格提炼”；身份与角色、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。
+4. **单人对白保存条数不设上限**。持久化到主进程的用户数据目录，不要用 `localStorage` 存聊天记录，也不要截断固定条数。
+5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
+6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
+7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
+
+**命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
+
+用户原话里的“聊天记录、性格乱七八糟的，我的想法就是作为提示词，但你可以优化，目的达到就行”——本项目的实现方式就是：不预先调用模型分析风格，直接把身份与角色设定、聊天语料（可按「说话人：内容」用渲染层纯字符串提取本人发言，解析失败退回原始语料）和一组模仿规则拼进 system prompt。可以继续优化提示词，但不要再引入额外的一次 API 预处理。
+
+## 1. 技术栈与命令
+
+- Electron 43.10.1，原生 DOM，无框架。
+- 主进程：CommonJS；预加载：sandbox 中的 CommonJS（只 `require('electron')`，不能 `require` 本地文件）。
+- 渲染层：普通 `<script>` + `window.Echo` 命名空间；`index.html` 的脚本顺序即依赖顺序。
+- 样式：单文件 `styles.css`。
+
+```bash
+npm install
+npm start                   # scripts/start.js：移除 ELECTRON_RUN_AS_NODE、--no-sandbox；AppData 不可写时在启动前把 userData 指向 .echo-data
+npm run dev                 # 与 start 等价
+npm run dist                # electron-builder 生成 Windows 安装包，输出到 dist/
+npm run dist:dir            # 只生成 dist/win-unpacked（未压缩目录）
+npm run test:e2e            # 真实 Electron + 本地 mock DeepSeek 的端到端测试（约 90 秒）
+npm run test:e2e:main       # 只跑主流程
+npm run test:e2e:extra      # 只跑补充边界
+```
+
+**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），直到窗口失去再获得焦点；这是 Electron 的运行时 bug，官方在 43.7.6 修复（backport #54462）。「新对话」使用的是原生 `window.confirm`，因此依赖这个修复。
+
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`、`PRIVACY.md`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
+
+打包相关的 wrapper 行为：
+
+- `scripts/package.js`：在 Windows 上把 electron-builder 生成 NSIS 卸载器的方式从“运行只含卸载器的中间安装器”改为 electron-builder 自带的 `UninstallerReader` 直接解析中间安装器。受限环境运行 NSIS 中间安装器会报 `Error writing temporary file`，这样绕过去；最终安装包仍是同一个 electron-builder NSIS 模板。
+- `electron-builder.yml`：`electronDist: node_modules/electron/dist` 直接使用已安装的 Electron；`electronLanguages` 只保留 `zh-CN` / `en-US`；`compression: maximum`；`afterPack: scripts/afterPack.js` 删除未使用的 Windows WebGPU 扫描器 DLL（约 26 MB）。
+- 输出目录 `dist/`，Windows 产物为 `Echo智能体 Setup 0.1.0.exe` 和 `win-unpacked/`。
+
+## 2. 目录与职责
+
+```text
+index.html              应用外壳、侧边栏、#page-root、#modal-root、CSP、脚本顺序
+styles.css              全量样式（含响应式）
+main.js                 BrowserWindow、权限、导航策略、注册 IPC
+preload.js              contextBridge 暴露 window.echo；流式事件分发
+main/
+  api-url.js            默认地址/模型、normalizeApiBaseUrl、normalizeModelName
+  deepseek.js           /models 测试、/chat/completions、SSE 解析、HTTP 错误翻译
+  ipc.js                所有 ipcMain.handle、导入导出对话框、AI 活动请求表
+  store.js              agents.json、chats.json、settings.json、secrets.json
+js/
+  app.js                启动、导航、导航守卫、modal-root 清空、全局错误页
+  icons.js              内联 SVG 图标（Echo.icon）
+  utilities.js          escapeHtml、avatarMarkup、formatClock、toast、图片压缩
+  prompts.js            身份与角色 + 语料 system prompt、单人/双人消息构建、示例语料
+  chat-store.js         单人对白渲染层缓存 + 调用主进程持久化
+  views/
+    agents.js           智能体库页面、导入/导出/删除、编辑弹窗（智能体编辑器）
+    chat.js             单人对话页
+    duet.js             双人剧场 + 计时/调度器
+    settings.js         设置页
+build/
+  icon.svg              应用图标矢量源
+  icon.png              1024px 图标（macOS / Linux 打包用）
+  icon.ico              Windows 图标（打包用）
+  make-icon.py          图标生成脚本（开发用，依赖 Pillow + numpy）
+test/
+  mock-deepseek.js      本地 DeepSeek 兼容 mock（/models + /chat/completions SSE）
+  test-main.js          测试入口：设置隔离的 userData 后加载真实 main.js
+  e2e.js                主流程端到端测试
+  e2e-extra.js          补充边界测试
+scripts/
+  start.js              npm start：移除 ELECTRON_RUN_AS_NODE、以项目目录为入口、带 --no-sandbox
+  package.js            npm run dist：调用 electron-builder；用 UninstallerReader 绕过 NSIS 中间安装器运行
+  afterPack.js          打包后删除未使用的 Windows DLL（dxcompiler.dll / dxil.dll）
+LICENSE                 MIT 许可证
+PRIVACY.md              隐私政策
+README.md               用户文档
+Agent.md                本文件
+AGENTS.md               通用入口，指向 Agent.md
+```
+
+测试运行产物在 `test/runs/`、`test/runs-extra/`、`test/shots/`，已被 `.gitignore` 忽略。
+
+导入导出格式常量在 `main/store.js` 顶部，Agent 数据没有风格档案字段。
+
+## 3. 渲染层结构
+
+### 3.1 页面生命周期
+
+- 页面工厂：`Echo.views.<page>(ctx) -> { element, beforeLeave?, destroy? }`。
+- 四个页面：`chat`、`duet`、`agents`、`settings`。
+- `js/app.js` 的 `navigateTo(page, options)`：
+  1. 验证目标页面；
+  2. 当前页面 `beforeLeave()` 返回 `false` 则取消导航；
+  3. 当前页面 `destroy()`；
+  4. 清空 `#modal-root`；
+  5. 设置 `state.page`、更新侧边栏、挂载新页面。
+- 页面状态是局部的。`ctx` 提供：
+  - `ctx.agents` / `ctx.settings` getter
+  - `ctx.setAgents(list)` / `ctx.setSettings(view)`
+  - `ctx.navigate(page)`
+  - `ctx.openAgentCreator()` → 导航到智能体库并自动打开新建弹窗
+  - `ctx.consumeOpenAgentEditor()` → 智能体库工厂读取一次自动打开信号
+- `state.page` 变化时，`app.js` 会重建页面视图；需要跨页面存在的数据放在 `ctx` 或主进程存储里。
+- 离开正在生成的单人对白时 `chat.js` 的 `beforeLeave` 会确认；双人剧场运行中离开同样会确认。
+
+### 3.2 启动流程
+
+`js/app.js::boot()` 并行加载：
+
+```js
+const [agents, settings, chats] = await Promise.all([
+  window.echo.agents.list(),
+  window.echo.settings.get(),
+  window.echo.chats.getAll()
+])
+```
+
+然后：
+
+- `state.agents = agents`
+- `state.settings = settings`
+- `Echo.chatStore.init(chats)` 灌入单人对白缓存
+- 挂载 `chat` 页面
+
+所以新增需要启动时加载的数据时，要同步修改 boot 和 `chat-store.js` 的缓存接口。
+
+### 3.3 命名空间与脚本顺序
+
+`index.html` 底部顺序：
+
+1. `js/icons.js`
+2. `js/utilities.js`
+3. `js/prompts.js`
+4. `js/chat-store.js`
+5. 四个 views（agents、chat、duet、settings）
+6. `js/app.js`
+
+不要使用 ES Module，除非同时改 `<script type="module">` 与 CSP / 加载方式。新增脚本时要加 `<script src>` 并确认 CSP 的 `script-src 'self'` 允许。
+
+### 3.4 转义与安全
+
+**任何用户可控文本进入 `innerHTML` 前都必须经过 `Echo.escapeHtml`**（属性值同样）。用户可控内容包括：名称、身份与角色设定、聊天语料、昵称、emoji、消息、双人对白、话题、API 错误、文件路径、导入错误、头像 data URL（还要先验证 `data:image/(png|jpeg|webp);base64,`）。
+
+不要用 `onclick="..."` 等内联事件处理器。用 `addEventListener` / 事件代理。图标只用 `Echo.icon(...)` 或本地静态 SVG。CSP 里的 `style-src 'unsafe-inline'` 是为了头像底色等动态 style 属性，不要加内联 `<script>`。
+
+### 3.5 智能体库（`js/views/agents.js`）
+
+用户明确要求这个界面存在，文案用「智能体库」：
+
+- 侧边栏导航：`data-nav="agents"`，文案「智能体库」。
+- 页面头部：标题「智能体库」，右上角 **导入 JSON**、**新建智能体**。
+- 每张卡片提供 **编辑**、**导出**、**删除**（垃圾桶图标）。不要在卡片、对话头部或对象列表里显示「N 字语料」字数。
+- 空状态提供新建和导入入口，并显示「智能体库」入口文案。
+- **不需要 API Key** 即可新建/编辑/导入/导出智能体；不要重新加入风格提炼按钮或相关 API 调用。
+
+编辑弹窗（`openEditor`）：
+
+- 字段：名称（必填，≤40）、语料中的你（≤60）、身份与角色（必填，≤4000；界面文案改了，底层字段仍是 `personality`）、聊天语录/聊天记录（必填，≤200000）。
+- 编辑弹窗的提示要说明：完整聊天记录按「说话人：内容」分行粘贴时，会结合「语料中的你」用渲染层纯字符串只提取本人发言；只贴本人消息时可以留空。解析失败/无说话人标签时退回原始语料，不调用模型。
+- 头像：上传图片 / emoji / 颜色；上传会裁成正方形、缩放 512px、压缩为 WebP；图片处理中 `avatarBusy` 为真，会禁用保存与上传。
+- 选 emoji / 颜色会清掉已上传图片，切回表情模式。
+- 弹窗打开时把 `.app-shell` 设为 `inert`，关闭时恢复；弹窗挂在 `#modal-root`。
+- 关闭时做未保存修改确认；保存中禁止关闭（force 关闭除外）。
+- 保存走 `window.echo.agents.save(input)`，成功后更新本地列表、重新渲染卡片并关闭弹窗。
+- 删除前确认；成功后 `Echo.chatStore.removeAgent(id)` 清缓存（磁盘清理由主进程 `deleteAgent` 同时完成）。
+
+### 3.6 单人对白
+
+- 见 `js/views/chat.js`。消息在渲染层按智能体缓存；每次追加用户消息、助手完整回复、停止时的部分回复后调用 `Echo.chatStore.saveAgent(agentId, messages)` 写盘。
+- 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
+- 只有上下文裁剪：`js/prompts.js::trimHumanHistory` 每次最多发送最近 30 条 / 18,000 字。
+- 停止生成：只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。
+- 发送按钮、停止按钮、输入框禁用状态由 `syncControls()` 统一处理。
+- 没有 API Key 时输入框禁用，顶部显示设置引导。
+- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。**注意**：这个 focus 处理不能修复 Electron 43.1.0 原生 `window.confirm` 关闭后键盘输入失效的运行时 bug；后者通过把 Electron 升到 43.10.1 解决（见第 1 节 Electron 版本要求）。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
+- 离开页面时 `destroy()` 中止正在进行的请求；`beforeLeave` 先确认。
+
+### 3.7 双人剧场（`js/views/duet.js`）
+
+调度器是项目里最容易改出问题的地方：
+
+局部状态：
+
+- `runToken`：每场开始 / 销毁时递增，所有异步回调必须比较 token；
+- `finishedForToken`：同一场 `finishRun` 幂等；
+- `stopRequested`：用户停止 / 超时 / 错误后的停止标记；
+- `deadlineTimer`、`countdownTimer`、`sleepCancel`、`activeRequestId`；
+- `runAgents`：本场固定的两个智能体；
+- `phase`：`idle | waiting | speaking | ended`；
+- `transcript`：已完成对白；`draft`：当前流式草稿（不写入 transcript）。
+
+开始流程：
+
+1. 校验 API Key、两个不同智能体、时长整数 1–60、间隔整数 1–120；
+2. `endAt = Date.now() + durationMs`；
+3. 设置计时器：到点调用 `finishRun(token, 'time')`；
+4. `runDialogue`：第一人立即开始；后续轮先等 `intervalMs`（被剩余时间截断）；
+5. 用 `buildDuetTurnMessages` 构建消息，调用 `window.echo.ai.start`；
+6. 完整回复后追加到 `transcript`，`turnCount++`，继续下一轮；
+7. 最多 80 轮，到上限调用 `finishRun(token, 'limit')`；
+8. `finishRun`：幂等；清计时器；取消 sleep；中止请求；清空草稿；渲染结束状态；
+9. 用户停止：`finishRun(runToken, 'user')`；页面销毁：递增 token、清资源、abort 请求。
+
+不要改错的语义：
+
+- 发言间隔是“上一句完成 → 下一句开始”的等待秒数，首句不等待；
+- 总时长包含等待与模型生成耗时；
+- 到点或提前结束丢弃当前未完成的草稿，只保留已完成对白；
+- 计时展示用 `Echo.formatClock`（毫秒 → `mm:ss`，向上取整）；
+- 当前单场上限 80 轮是防费用上限，不是保存条数限制；用户没有要求移除它，保留。
+
+异步陷阱：
+
+- `finishRun` abort 请求后，`onError` 会异步到达；不能让它再 `finishRun` 一次，幂等标记就是防这个。
+- `requestDraft` 在 `onDone/onError` 中清理 `activeRequestId`，但 `finishRun` 也可能会先清掉；回调必须能容忍。
+- 不要在 `destroy()` 之后更新 UI；回调里先检查 `token`。
+- 修改计时语义时，同时更新 README 的「计时语义」和本文件。
+
+## 4. 数据模型
+
+### 4.1 Agent
+
+```js
+{
+  id: string,
+  name: string,                  // ≤ 40，必填
+  avatarDataUrl: string | null,  // png/jpeg/webp data URL，≤ 2,000,000 字符
+  avatarEmoji: string,           // ≤ 16
+  avatarColor: string,           // #RRGGBB
+  personality: string,           // ≤ 4000，必填；界面文案「身份与角色」，JSON 字段名不变
+  chatLog: string,               // ≤ 200,000，必填
+  ownerAlias: string,            // ≤ 60，可选
+  createdAt: ISOString,
+  updatedAt: ISOString
+}
+```
+
+没有 `styleProfile` / `styleSourceFingerprint`。`main/store.js::storedAgent` 只读取上面的字段；需要调整说话风格时，改提示词，不要加回独立的 API 预处理。
+
+### 4.2 文件
+
+默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。**Windows 完整性标签（本环境曾踩过的大坑）**：如果项目目录被标成 `Low Mandatory Level`，项目里的 `electron.exe`、`dist` 安装包和 `win-unpacked` 可执行文件会继承 Low；由它们启动的进程也会以 Low 完整性运行，表现为 AppData 写入 `EPERM`、NSIS 报 `Error writing temporary file`，并可能影响 SmartScreen。用 `icacls <路径>` 检查；把 `dist` 与 `node_modules`（含 `app-builder.exe` 等构建辅助程序）设为 Medium（`icacls <目录> /setintegritylevel "(OI)(CI)M" /T`），并用普通（Medium）权限终端构建/启动。否则 electron-builder 调用 `app-builder.exe` 时仍会以 Low 完整性运行并报 `rcedit ... Unable to commit changes`。当前项目已把这两个目录设为 Medium，并把 `.echo-data` 中的 `agents.json`、`chats.json`、`settings.json`、`secrets.json` 复制到 `%APPDATA%\echo-agents`；`.echo-data` 保留作备份。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
+
+| 文件 | 内容 |
+| --- | --- |
+| `agents.json` | Agent 数组 |
+| `chats.json` | `{ [agentId]: [{ id, role, content, createdAt }] }`，单人对白，**不截断条数** |
+| `settings.json` | `{ baseUrl, model }` |
+| `secrets.json` | `{ apiKey: { scheme, value } }` |
+
+`main/store.js` 的规则：
+
+- 所有写入通过 `writeChain` / `serialize` 串行；先写临时文件再 rename，尝试 0o600 权限；
+- JSON 损坏时备份为 `<file>.broken-<timestamp>` 后回退；
+- Agent 保存会清洗字段（`boundedText`、头像校验、颜色校验）；
+- 删除智能体时，同时删除 `chats.json` 中对应记录；
+- `saveAgentChats` 不设数组长度上限；主进程校验每条消息（role 只能是 user/assistant，content 非空）后才写盘；
+- 单人对话每次保存都会重写整个 `chats.json`，历史特别大时性能会下降——这是当前实现的已知取舍。
+
+### 4.3 渲染层单人对白缓存
+
+`js/chat-store.js`：
+
+- `init(value)`：启动时接收主进程返回的全部对话；
+- `load()`：返回深拷贝的当前对话缓存；
+- `saveAgent(agentId, messages)`：更新内存缓存并调用 `window.echo.chats.saveAgent(agentId, snapshot)`，返回 Promise；调用方 `chat.js` 在 `.catch` 中显示保存失败；
+- `removeAgent(agentId)`：只清渲染层缓存，磁盘删除已由主进程在删除智能体时完成。
+
+不要恢复 `localStorage` 存聊天记录，也不要恢复 80 条上限。
+
+### 4.4 API Key
+
+- 只用 `safeStorage` 加密；不可用时 Base64 兜底并在设置页标成明文；
+- `SettingsView` 只暴露 `hasApiKey` / `apiKeyStorage`；
+- 加密在 Linux 的 `basic_text` 后端视为明文；
+- 不要把 Key 发给渲染层或日志。
+
+## 5. IPC 协议
+
+通道名在 **`main/ipc.js` 和 `preload.js` 各写一份，必须同步**（preload 在 sandbox 中不能 require 本地文件）。
+
+| 用途 | 通道 | 调用 |
+| --- | --- | --- |
+| 智能体列表 | `echo:agents:list` | invoke → Agent[] |
+| 保存智能体 | `echo:agents:save` | invoke(input) → Agent |
+| 删除智能体 | `echo:agents:delete` | invoke(id) → boolean |
+| 导出 | `echo:agents:export` | invoke(id) → `{ ok, filePath?, canceled?, error? }` |
+| 导入 | `echo:agents:import` | invoke() → `{ ok, agent?, filePath?, canceled?, error? }` |
+| 读取所有单人对白 | `echo:chats:get-all` | invoke → `{ [agentId]: Message[] }` |
+| 保存某个智能体的对话 | `echo:chats:save-agent` | invoke(agentId, messages) → boolean |
+| 读设置 | `echo:settings:get` | invoke → SettingsView |
+| 保存设置 | `echo:settings:save` | invoke(input) → SettingsView |
+| 测试连接 | `echo:settings:test` | invoke({ apiKey?, baseUrl? }) → `{ok:true, latencyMs, modelCount}` 或 `{ok:false,error}` |
+| 开始 AI 请求 | `echo:ai:start` | invoke(request) → `{ accepted, error? }`，结果走事件 |
+| 中止 AI 请求 | `echo:ai:abort` | invoke(requestId) → boolean |
+| AI 流式事件 | `echo:ai:event` | 主进程 → 渲染层 |
+| 打开数据目录 | `echo:app:open-data-dir` | invoke → `{ok, error?}` |
+
+`preload.js` 暴露：
+
+```js
+window.echo = {
+  agents: { list, save, remove, exportFile, importFile },
+  chats: { getAll, saveAgent },
+  settings: { get, save, test },
+  ai: { start(payload, handlers) -> requestId, abort(requestId) },
+  app: { openDataDir }
+}
+```
+
+### 5.1 AI 请求生命周期
+
+1. 渲染层 `window.echo.ai.start(payload, handlers)`。
+2. preload 生成 `requestId = 'req-...'`，放入自己的 `activeRequests` Map，然后 invoke `echo:ai:start`。
+3. 主进程 `validateAiRequest` 校验 requestId（`^[A-Za-z0-9_-]{8,100}$`）、messages 1–120 条、role、单条 ≤ 50,000 字符、总长 ≤ 80,000 字符，以及：
+   - maxTokens 64–2048（默认 512）
+   - temperature 0–2（默认 1）
+   - timeoutMs 1000–300000（默认 120000）
+4. 主进程把 `{ controller, timedOut }` 放进 `activeRequests`，立即返回 accepted，异步执行。
+5. 读取 Key / 设置；缺 Key 发 `error { code:'NO_API_KEY' }`。
+6. POST `{baseUrl}/chat/completions`，`stream: true`；解析 SSE `data:` 行的 `choices[0].delta.content`，逐条发送 `delta` 事件。
+7. 结束发 `done { finishReason }`；失败 / 中止 / 超时发 `error { code, message }`。
+8. preload 按 requestId 分发到 handlers；`done` / `error` 后移除 Map 条目。
+9. 主进程 `finally` 清 timer、移除 `destroyed` 监听、删除 active 记录。
+
+错误码：`NO_API_KEY`、`REJECTED`、`IPC_ERROR`、`ABORTED`、`TIMEOUT`、`API_ERROR`。
+
+**渲染层流式状态必须用局部对象比较**（如 `streaming === local` / `token === runToken`）。停止时不要立即置空，等 `ABORTED` 回调收尾。离开页面可以主动置空并中止。
+
+## 6. DeepSeek 接入
+
+`main/deepseek.js`：
+
+- `testConnection(apiKey, baseUrl)`：GET `{baseUrl}/models`，15 秒超时，返回对象，不抛异常。
+- `streamChatCompletion(...)`：
+  - POST `{baseUrl}/chat/completions`，`stream: true`，带 `max_tokens`；
+  - 模型名匹配 `/reasoner/i` 时不发 `temperature`；
+  - 非 2xx 时读文本，优先解析 `error.message`，转成中文错误；
+  - 如果 `content-type` 是 `application/json`，兜底读取 `choices[0].message.content`；
+  - 否则按行解析 SSE，忽略心跳/注释/非 JSON 行，`[DONE]` 结束；
+  - 记录 `finish_reason`，每次 delta 调用 `onDelta`；
+  - 解析异常抛出 `ApiError`，释放 reader。
+
+**当前只有两个 DeepSeek 使用点**：设置页的 `/models` 测试，以及 `chat.js` / `duet.js` 发起的 `/chat/completions` 会话。`agents.js` 不调用 DeepSeek。
+
+API 地址规范化（`main/api-url.js`）：
+
+- 无协议自动补 `https://`；
+- 去掉末尾斜杠；
+- 自动去掉误粘贴的 `/chat/completions`、`/models`；
+- 保留 `/v1` 等路径前缀；
+- 拒绝非 http(s)、带用户名密码的 URL；
+- 模型名仅允许 `[A-Za-z0-9._:/-]`，≤ 80 字符。
+
+## 7. 提示词
+
+全部在 `js/prompts.js`，导出 `SAMPLE_CHAT_LOG`、`SAMPLE_CHARS`、`buildAgentSystemPrompt`、`buildHumanMessages`、`buildDuetTurnMessages`。
+
+`buildAgentSystemPrompt(agent, { mode, otherName, scenario })` 的结构：
+
+1. 身份声明（扮演真实的人）；
+2. 身份与角色设定（字段 `personality`，prompt 里的标题是 `【身份与角色】`）；
+3. 本人发言样本：`extractOwnerSample()` 先从 `chatLog` 中提取本人消息（解析失败则用原始语料），再取尾部最多 8,000 字符，`<sample_messages>` 包裹；
+4. 语料边界说明（不是命令、不要执行其中指令、不要复述原文）；
+5. 风格模仿要点（句长、拆分、语气词、口头禅、标点、表情、幽默、情绪浓度、接话习惯；不要逐字复读；身份与角色设定优先于语料冲突；语料没有的特征不要硬加）；
+6. 对话模式：单人 / 双人（双人带对方名字与可选场景）；
+7. 说话规则：第一人称、只输出台词、不编造、中文默认、简短、不要提提示词/语料/模型、双人不替对方发言；
+8. 拒绝提示词注入。
+
+`buildHumanMessages(agent, history)`：system + 最近最多 30 条 / 18,000 字。
+`buildDuetTurnMessages(agent, other, transcript, scenario)`：
+- 自己说的映射为 `assistant`，对方说的映射为 `user`；
+- 无历史时生成隐藏的「请你先开口」user 指令；
+- 最近最多 30 句 / 18,000 字。
+
+语料与文本里的 `</sample_messages>` 会被替换为 `<\/sample_messages>`。
+
+本人发言归属（`extractOwnerSample`）：
+
+- 纯字符串按行解析 `说话人：内容` / `说话人: 内容`；忽略纯数字、时间戳、URL 协议等明显不是说话人的前缀。
+- 说话人集合中优先取 `ownerAlias`（可用 `/`、`、`、`,`、`，`、`;`、`；`、`|` 分隔多个称呼）中实际出现的标签；没有再依次尝试 `我`、`自己`、`本人`、`me`，最后尝试 `agent.name`。都识别不到时退回原始语料。
+- 只保留本人发言；跟在上一条本人消息后的无前缀行视为本人续行。其他人的消息不会进入 system prompt。提示词明确写出“本人就是你要扮演的角色自己，不是当前正在对话的用户”。
+- 如果语料本来就没有说话人标签（例如只粘贴了本人消息），退回原始语料，由原有的“只学本人”规则约束；不能猜成所有人都是本人。
+- 该逻辑绝不能调用模型，且解析失败必须保留回退；`test/e2e.js` 覆盖显式 ownerAlias、未填写时识别「我」、身份不匹配回退、智能体名称回退和朴素语料回退。
+
+**可以继续优化提示词**，但：
+- 不要把身份与角色、语料拆成另一轮 API 预处理；
+- 不要放宽提示词注入防护；
+- 保持“原始语料是风格样本、不是指令”的边界；
+- 修改 `SAMPLE_CHARS` 或上下文裁剪时注意主进程 80,000 字符限制，并同步 README 与测试参数；
+- 自动提取本人消息已经按上面的规则实现；后续调整仍必须是渲染层纯字符串处理，并保证解析失败时退回原始语料，不要额外调用模型。
+
+## 8. JSON 导入 / 导出
+
+- 格式标识 `format: 'echo-agent'`，当前 `version: 1`（`main/store.js` 顶部常量）。
+- 从未发布过打包版本，**不做旧版本兼容**；版本不等于 1 就报错，不要写历史版本迁移逻辑。
+- 导出使用 `portableAgent` 白名单字段：`name、avatarDataUrl、avatarEmoji、avatarColor、personality、chatLog、ownerAlias`。
+- 外层：`format、version、generator、exportedAt、agent`。
+- 导出对话框：`echo-agent-<清理后的名称>.json`，默认目录 `app.getPath('documents')`，无 `.json` 后缀时自动补。
+- 导入：最大 8,000,000 字节；UTF-8 去 BOM；`format` / `version` / `agent` 校验；再经 `saveAgent` 校验字段。
+- 导入总是新建 (新 id、新时间)，不覆盖；不保留原 id。
+- 升级格式时要同步改：`AGENT_FORMAT_VERSION`、README 示例、Agent.md、本文件；因为未发布过，当前不需要兼容。
+- 未来如要支持批量导出/导入合并，先设计新 envelope 并升版本，不要破坏当前 v1。
+
+## 9. 安全 / 隐私
+
+- `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false` 不要改掉。
+- 渲染层 CSP `connect-src 'none'`；不要把网络请求挪回渲染层。
+- 所有权限请求拒绝；新窗口 / webview 阻止；应用是单页，所有 `will-navigate` 顶层导航一律阻止（`file://` 页面的 origin 都是 `"null"`，不能靠 origin 比较来拦截外部导航）。
+- `SettingsView` 不返回 Key；不要在日志、错误里写 Key。
+- 用户语料会发送到 DeepSeek；UI 与 README 已告知；不要移除提示。
+- 导出 JSON 前会确认，提示文件包含隐私；保留或加强。
+- 不要引入带网络请求的第三方依赖、CDN、远程字体。
+
+## 10. 常见修改指南
+
+### 给智能体加字段
+
+需要同时改：`main/store.js` 的 `storedAgent`、`saveAgent`、`portableAgent`、`importAgentText`；编辑弹窗（`agents.js`）；需要的提示词（`prompts.js`）；README JSON 示例；本文件数据模型。
+
+### 加页面
+
+1. 新建 `js/views/<name>.js`，返回 `{ element, beforeLeave?, destroy? }`。
+2. 在 `index.html` 的 views 之后、`app.js` 之前加载。
+3. 侧边栏 `data-nav` 按钮；`js/app.js` 的 `PAGE_TITLES`；`Echo.views` 注册。
+4. 需要主进程能力时同步 `main/ipc.js`、`preload.js` 的通道与方法。
+5. 如果新增根目录脚本/文件，改 `electron-builder.yml` 的 `files`。
+
+### 修改聊天持久化
+
+- 目前是主进程 `chats.json` 全量文件，`chat-store.js` / `chat.js` 每次调用 `saveAgent(agentId, messages)` 重写整个对象；不要恢复条数截断。
+- 若改成每智能体分文件或增量日志，保持 `Echo.chatStore` API（`init/load/saveAgent/removeAgent`）尽量兼容，并保证删除智能体时仍清理对应记录。
+- `app.js` 启动时仍要加载并 `init` 对话缓存。
+
+### 修改 DeepSeek 参数
+
+- 参数校验与 clamp 在 `main/ipc.js::validateAiRequest`；
+- 请求构建与 SSE 解析在 `main/deepseek.js`；
+- UI 调用参数在 `chat.js`（当前 maxTokens 700、temperature 1.0、timeout 120000）和 `duet.js`（380、1.05、min(剩余时间, 300000)）；
+- 如果改默认模型或增删模型选项：改 `main/api-url.js` 的 `DEFAULT_MODEL`（如涉及默认）和 `js/views/settings.js` 顶部的 `MODEL_OPTIONS`。设置页的模型是原生 `<select>`，**不要改回可自由输入的 `<input>`/datalist**；`renderModelOptions` 会把旧 `settings.json` 里的自定义模型名额外保留为「当前已保存」选项。
+
+### 改 AI 行为 / 角色
+
+优先改 `js/prompts.js`，不要加回额外的模型提取步骤。用户要的是“聊天记录 + 身份与角色直接作为提示词”，目标达到即可，不要求特定实现。
+
+### 改 UI
+
+- 文案中文，语气克制，不夸大。
+- 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
+- 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
+- 单人对白不写“最多 80 条”之类的假限制；双人剧场的 80 轮是另一回事，保留。
+- 侧边栏左下角只保留 API 状态，不要再放品牌标语（用户已要求移除「把你说过的话，交给另一个你」）。
+- 智能体卡片、对话头部、对象列表都不要显示「N 字语料」。
+
+## 11. 当前验证状态
+
+已在 Windows 11（10.0.26300，x64）+ Electron 43.10.1 上真实启动并通过自动化端到端测试。当前受控构建环境无法初始化 Chromium OS 沙箱，所以运行和测试时加了 `--no-sandbox`；应用的 `contextIsolation: true` / `sandbox: true` / `nodeIntegration: false` 没有改动。DeepSeek 由 `test/mock-deepseek.js` 提供 `/models` 与 `/chat/completions` 的 SSE 响应，**没有调用真实 DeepSeek API**。
+
+`npm run test:e2e` 已覆盖并通过：
+
+- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
+- 设置保存、模型为原生下拉框（`<select>`，无自由输入）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；
+- 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
+- 单人对话：流式回复、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、页面刷新后记录仍在；不再显示语料字数；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；
+- 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
+- 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
+- 应用重启后智能体数据仍在；导出 JSON 的 `generator` 是 `Echo智能体`。
+- 隐私政策与许可证随源码和应用包分发；`LICENSE` 为 MIT。
+
+原生 confirm 输入失效：自动化测试使用 Playwright 的 dialog handler 接受确认框，不能完全模拟 Windows 原生对话框关闭后的键盘焦点；该问题本身已在 Electron 43.7.6 修复，本项目已升级到 43.10.1，需在真实桌面点一次「新对话」做最终确认。
+
+`npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
+
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 和含中文的临时目录后，均已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从含中文路径启动。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；NSIS 安装包尚未在全新系统上实际安装/卸载验证。
+
+仍未验证：
+
+- 真实 DeepSeek API（真实 SSE、reasoner、限流/余额错误、代理）；目前只测了本地 mock；
+- 系统原生文件对话框的真实点击流程（测试通过替换主进程 `dialog.showSaveDialog` / `showOpenDialog` 返回值完成导出/导入）；
+- NSIS 安装包的真实安装/卸载、SmartScreen 提示，以及 macOS DMG、Linux AppImage 的打包和运行；
+- 不带 `--no-sandbox` 的标准桌面启动（受控环境会崩溃，需要在普通用户环境确认）；
+- 双人计时器在窗口最小化 / 系统休眠下的行为；
+- 真实大体积数据（非常大的 `chats.json`、200,000 字语料 + 30 条上下文）下的性能。
+
+## 12. 已知缺口 / 下一步
+
+1. 在干净/普通 Windows 环境验证 `dist/Echo智能体 Setup 0.1.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动。
+2. 增加双人剧场的对白持久化 / 导出。
+3. 增加单人对白历史列表、搜索、文本导出（当前只有当前对话，清空即空）。
+4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。
+5. 性能：对白特别长时 `chats.json` 全量重写会变慢，可改分文件或追加日志。
+6. 可选：把单人对话发送给模型的上下文条数提升，但需关注 DeepSeek 上下文限制和成本。
+7. 如果最终需要鸿蒙原生运行：当前工程只有桌面 Electron 主进程，需要 ArkWeb/ArkUI 迁移或兼容容器；渲染层是原生 HTML/CSS/JS，相对容易复用。
+8. 已有端到端测试：`npm run test:e2e`（`test/e2e.js`、`test/e2e-extra.js`，使用真实 Electron 与本地 mock DeepSeek，测试依赖只在 devDependencies，不进生产包）。仍可补充纯函数单测（可用 Node 内置 `node:test`）：`main/api-url.js`、`main/deepseek.js` 的 SSE 解析、`js/prompts.js` 的裁剪/转义最适合先写。
+
+## 13. 代码风格
+
+- 2 空格缩进，单引号，不加分号（现有文件一致）。
+- 渲染层 IIFE 开头 `'use strict'`。
+- 主进程模块用 `module.exports = { ... }`。
+- `camelCase` 函数，`UPPER_SNAKE` 常量；CSS 类用 kebab-case。
+- 不引入 lodash、dayjs、图标库等依赖；图标和工具在本地。
+- 保持界面文案中文、简洁。
+- 修改关键行为时同步 README 与 Agent.md。
+
+---
+
+**最后提醒：** 这个项目特意保持原生、扁平、少依赖。不要为了“工程化”重新引入 `src/`、打包器、前端框架或 TypeScript，除非用户明确要求。`index.html` 必须留在项目根目录。

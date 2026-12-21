@@ -2,7 +2,7 @@
 
 Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用。你创建智能体时填写名称、身份与角色和聊天语料；语言风格不预先分析，而是把**身份与角色设定 + 聊天语料（按说话人提取本人发言后）直接作为提示词**交给模型，让它在聊天时自己学会你的说话方式。之后可以在单人对话里和 TA 聊天，也可以选两个智能体，让它们在限定时间里互相聊给你看。
 
-项目使用 **Electron + 原生 HTML / CSS / JavaScript**，没有 React、Vue、TypeScript、Vite 或其它前端框架与构建步骤。`index.html`、`main.js`、`preload.js` 都直接在项目根目录。
+项目使用 **Electron + 原生 HTML / CSS / JavaScript**
 
 ---
 
@@ -151,58 +151,6 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 - 测试入口会把 `userData` 指向 `test/runs*/` 下的隔离目录，不会读写正式数据。
 - 测试以 `--no-sandbox` 启动 Electron，不依赖真实 API Key。
 - 截图和运行产物保存在 `test/shots/` 与 `test/runs*/`，已被 `.gitignore` 忽略。
-
----
-
-## 目录结构
-
-```text
-.
-├── index.html              # 页面入口，直接在根目录
-├── styles.css
-├── main.js                 # Electron 主进程入口
-├── preload.js              # contextBridge / IPC 桥
-├── main/
-│   ├── api-url.js          # API 地址与模型名校验
-│   ├── deepseek.js         # 会话请求、SSE 解析、错误翻译
-│   ├── ipc.js              # IPC handler、导入导出对话框、流式事件
-│   └── store.js            # agents.json、chats.json、设置与 Key
-├── js/
-│   ├── app.js              # 启动、导航、全局错误页
-│   ├── icons.js            # 内联 SVG 图标
-│   ├── utilities.js        # 转义、头像、时间、toast、图片压缩
-│   ├── prompts.js          # 身份与角色 + 语料提示词、单人/双人消息构建
-│   ├── chat-store.js       # 对话缓存 + 主进程持久化调用
-│   └── views/
-│       ├── agents.js       # 智能体库页面 + 编辑弹窗
-│       ├── chat.js         # 单人对话页
-│       ├── duet.js         # 双人剧场页
-│       └── settings.js     # 设置页
-├── build/
-│   ├── icon.svg            # 应用图标矢量源
-│   ├── icon.png            # 1024px 图标（macOS / Linux 打包）
-│   ├── icon.ico            # Windows 图标
-│   └── make-icon.py        # 图标生成脚本（开发用）
-├── test/
-│   ├── mock-deepseek.js    # 本地 mock DeepSeek（/models、SSE 对话）
-│   ├── test-main.js        # 测试入口：隔离 userData 后加载真实 main.js
-│   ├── e2e.js              # 主流程端到端测试
-│   └── e2e-extra.js        # 补充边界测试
-├── scripts/
-│   ├── start.js            # npm start 包装：移除 Electron 相关环境变量、加 --no-sandbox
-│   ├── package.js          # npm run dist 包装：调用 electron-builder 并提取 NSIS 卸载器
-│   └── afterPack.js        # 打包后清理未使用的 Windows DLL
-├── package.json
-├── package-lock.json
-├── electron-builder.yml
-├── LICENSE                 # MIT 许可证
-├── PRIVACY.md              # 隐私政策
-├── README.md
-├── Agent.md                # 给后续 AI 协作者的开发说明
-└── AGENTS.md               # 通用 AI 入口，指向 Agent.md
-```
-
-没有打包器或 ES Module；渲染脚本通过 `window.Echo` 命名空间组织，加载顺序以 `index.html` 为准。
 
 ---
 
