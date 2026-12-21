@@ -43,13 +43,15 @@
       '    <p class="page-desc">配置 DeepSeek API 连接。Key 只交给主进程保存和使用，界面脚本拿不到它。</p>' +
       '  </div>' +
       '</header>' +
-      '<section class="panel appearance-panel" id="appearance-panel" aria-labelledby="appearance-title">' +
-      '  <div class="appearance-copy">' +
-      '    <p class="eyebrow">APPEARANCE</p>' +
-      '    <h2 id="appearance-title">外观</h2>' +
-      '    <p class="hint">默认跟随系统；选择浅色或深色后会立即应用。</p>' +
-      '  </div>' +
-      '  <div class="theme-options" role="radiogroup" aria-label="外观模式">' +
+      '<div class="settings-layout">' +
+      '  <div class="settings-main">' +
+      '    <section class="panel appearance-panel" id="appearance-panel" aria-labelledby="appearance-title">' +
+      '      <div class="appearance-copy">' +
+      '        <p class="eyebrow">APPEARANCE</p>' +
+      '        <h2 id="appearance-title">外观</h2>' +
+      '        <p class="hint">默认跟随系统，选择后立即生效。</p>' +
+      '      </div>' +
+      '      <div class="theme-options" role="radiogroup" aria-label="外观模式">' +
       THEME_OPTIONS.map(
         (option) =>
           '<button class="theme-option' +
@@ -64,10 +66,9 @@
           option.label +
           '</span></button>'
       ).join('') +
-      '  </div>' +
-      '</section>' +
-      '<div class="settings-layout">' +
-      '  <form class="panel settings-panel" id="settings-form" novalidate>' +
+      '      </div>' +
+      '    </section>' +
+      '    <form class="panel settings-panel" id="settings-form" novalidate>' +
       '    <div class="settings-panel__head">' +
       '      <div>' +
       '        <p class="eyebrow">DEEPSEEK API</p>' +
@@ -112,7 +113,8 @@
       '      <button class="btn btn-ghost btn-danger-text" type="button" id="settings-clear">清除 API Key</button>' +
       '    </div>' +
       '    <div class="settings-feedback" id="settings-feedback" hidden></div>' +
-      '  </form>' +
+      '    </form>' +
+      '  </div>' +
       '  <div class="settings-side">' +
       '    <section class="panel info-panel">' +
       '      <p class="eyebrow">PRIVACY</p>' +

@@ -212,40 +212,77 @@ async function main() {
     await step('设置页：保存 API 设置并测试连接', async () => {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-form')
-      const initial = await page.evaluate(() => ({
-        dataDir: document.getElementById('settings-data-dir').textContent,
-        settingsPanelBottom: document
+      const initial = await page.evaluate(() => {
+        const appearance = document
+          .getElementById('appearance-panel')
+          .getBoundingClientRect()
+        const settingsPanel = document
           .getElementById('settings-form')
-          .getBoundingClientRect().bottom,
-        dataPanelBottom: document
-          .querySelector('.data-panel')
-          .getBoundingClientRect().bottom,
-        baseUrl: document.getElementById('settings-base-url').value,
-        model: document.getElementById('settings-model').value,
-        modelTag: document.getElementById('settings-model').tagName,
-        modelAppearance: getComputedStyle(
-          document.getElementById('settings-model')
-        ).appearance,
-        modelPickerRadius: getComputedStyle(
-          document.getElementById('settings-model'),
-          '::picker(select)'
-        ).borderTopLeftRadius,
-        modelOptions: Array.from(document.getElementById('settings-model').options).map(
-          (option) => option.value
-        ),
-        hasDatalist: Boolean(document.getElementById('settings-models')),
-        keyBadge: document.getElementById('settings-key-badge').textContent,
-        version: document.getElementById('settings-version').textContent
-      }))
+          .getBoundingClientRect()
+        const actions = document
+          .querySelector('.settings-actions')
+          .getBoundingClientRect()
+        return {
+          dataDir: document.getElementById('settings-data-dir').textContent,
+          appearanceTop: appearance.top,
+          appearanceBottom: appearance.bottom,
+          appearanceWidth: appearance.width,
+          appearanceHeight: appearance.height,
+          settingsPanelTop: settingsPanel.top,
+          settingsPanelBottom: settingsPanel.bottom,
+          settingsPanelWidth: settingsPanel.width,
+          actionsBottom: actions.bottom,
+          dataPanelBottom: document
+            .querySelector('.data-panel')
+            .getBoundingClientRect().bottom,
+          baseUrl: document.getElementById('settings-base-url').value,
+          model: document.getElementById('settings-model').value,
+          modelTag: document.getElementById('settings-model').tagName,
+          modelAppearance: getComputedStyle(
+            document.getElementById('settings-model')
+          ).appearance,
+          modelPickerRadius: getComputedStyle(
+            document.getElementById('settings-model'),
+            '::picker(select)'
+          ).borderTopLeftRadius,
+          modelPickerMargin: getComputedStyle(
+            document.getElementById('settings-model'),
+            '::picker(select)'
+          ).marginBlockStart,
+          modelOptions: Array.from(
+            document.getElementById('settings-model').options
+          ).map((option) => option.value),
+          hasDatalist: Boolean(document.getElementById('settings-models')),
+          keyBadge: document.getElementById('settings-key-badge').textContent,
+          version: document.getElementById('settings-version').textContent
+        }
+      })
       assert.equal(path.resolve(initial.dataDir), path.resolve(dataDir))
       assert.equal(initial.baseUrl, 'https://api.deepseek.com')
       assert.equal(initial.model, 'deepseek-chat')
       assert.equal(initial.modelTag, 'SELECT')
       assert.equal(initial.modelAppearance, 'base-select')
       assert.equal(initial.modelPickerRadius, '16px')
+      assert.equal(initial.modelPickerMargin, '6px')
       assert.deepEqual(initial.modelOptions, ['deepseek-chat', 'deepseek-reasoner'])
       assert.equal(initial.hasDatalist, false, '模型不应再是可自由输入的输入框')
       assert.equal(initial.keyBadge, '待配置')
+      assert.ok(
+        initial.appearanceHeight <= 170,
+        '外观栏应保持紧凑，不能被下方卡片高度拉伸'
+      )
+      assert.ok(
+        Math.abs(initial.appearanceWidth - initial.settingsPanelWidth) <= 1,
+        '外观应与 API 卡片同列且同宽'
+      )
+      assert.ok(
+        initial.appearanceBottom <= initial.settingsPanelTop,
+        '外观应位于 API 上方'
+      )
+      assert.ok(
+        initial.settingsPanelBottom - initial.actionsBottom <= 50,
+        'API 卡片底部不应留出大块空白'
+      )
       assert.ok(
         Math.abs(initial.settingsPanelBottom - initial.dataPanelBottom) <= 1,
         '设置页左右两列的卡片底部应对齐'
@@ -341,10 +378,16 @@ async function main() {
         .last()
         .evaluate((node) => ({
           radius: getComputedStyle(node).borderTopLeftRadius,
-          background: getComputedStyle(node).backgroundColor
+          background: getComputedStyle(node).backgroundColor,
+          dot: getComputedStyle(node, '::before').backgroundColor
         }))
       assert.equal(darkToast.radius, '14px', '底部提示应使用统一的按钮圆角')
-      assert.equal(darkToast.background, 'rgb(61, 106, 92)')
+      assert.equal(
+        darkToast.background,
+        'rgb(58, 50, 41)',
+        '底部成功提示应使用暖色墨底，不再使用绿色胶囊'
+      )
+      assert.equal(darkToast.dot, 'rgb(145, 198, 178)', '成功提示应保留鼠尾草色小圆点')
       await page.evaluate(() =>
         document.querySelectorAll('.toast').forEach((node) => node.remove())
       )
@@ -387,10 +430,16 @@ async function main() {
         .last()
         .evaluate((node) => ({
           radius: getComputedStyle(node).borderTopLeftRadius,
-          background: getComputedStyle(node).backgroundColor
+          background: getComputedStyle(node).backgroundColor,
+          dot: getComputedStyle(node, '::before').backgroundColor
         }))
       assert.equal(lightToast.radius, '14px')
-      assert.equal(lightToast.background, 'rgb(66, 107, 94)')
+      assert.equal(
+        lightToast.background,
+        'rgb(33, 29, 25)',
+        '底部成功提示应使用暖色墨底，不再使用绿色胶囊'
+      )
+      assert.equal(lightToast.dot, 'rgb(155, 198, 175)', '成功提示应保留鼠尾草色小圆点')
       await page.evaluate(() =>
         document.querySelectorAll('.toast').forEach((node) => node.remove())
       )
@@ -681,6 +730,17 @@ async function main() {
       )
       assert.notEqual(activeAgentBackground, 'rgb(255, 255, 255)')
 
+      const inactiveAgent = page.locator('.agent-pick:not(.is-active)').first()
+      await page.mouse.move(1200, 40)
+      const inactiveAgentBackground = await readBackground(inactiveAgent)
+      await inactiveAgent.hover()
+      await page.waitForTimeout(350)
+      assert.notEqual(
+        await readBackground(inactiveAgent),
+        inactiveAgentBackground,
+        '未选中的智能体悬浮时应有浅色反馈'
+      )
+
       const activeTopic = page
         .locator('.topic-pick.is-active:not(.topic-pick--draft)')
         .first()
@@ -858,6 +918,21 @@ async function main() {
       assert.equal(oldDocument.messages.length, oldCount)
       assert.equal(oldDocument.messages[0].content, '你好，测试一下')
 
+      const oldTopicRow = page
+        .locator('.topic-pick', { hasText: '初次见面' })
+        .first()
+      await page.mouse.move(1200, 40)
+      const oldTopicBackground = await oldTopicRow.evaluate(
+        (node) => getComputedStyle(node).backgroundColor
+      )
+      await oldTopicRow.hover()
+      await page.waitForTimeout(350)
+      assert.notEqual(
+        await oldTopicRow.evaluate((node) => getComputedStyle(node).backgroundColor),
+        oldTopicBackground,
+        '未选中的话题悬浮时应有浅色反馈'
+      )
+
       await page
         .locator('.topic-pick__main', { hasText: '初次见面' })
         .click()
@@ -934,23 +1009,67 @@ async function main() {
       const duetSelectUi = await page.evaluate(() =>
         ['duet-a', 'duet-b'].map((id) => {
           const element = document.getElementById(id)
+          const pick = element.closest('.cast-pick')
+          const selectBox = element.getBoundingClientRect()
+          const pickBox = pick.getBoundingClientRect()
           return {
             appearance: getComputedStyle(element).appearance,
             pickerRadius: getComputedStyle(
               element,
               '::picker(select)'
-            ).borderTopLeftRadius
+            ).borderTopLeftRadius,
+            pickerMargin: getComputedStyle(
+              element,
+              '::picker(select)'
+            ).marginBlockStart,
+            selectWidth: selectBox.width,
+            pickWidth: pickBox.width
           }
         })
       )
       for (const item of duetSelectUi) {
         assert.equal(item.appearance, 'base-select')
         assert.equal(item.pickerRadius, '16px')
+        assert.equal(
+          item.pickerMargin,
+          '6px',
+          '双人剧场下拉框的展开距离应与设置页一致'
+        )
+        assert.ok(
+          Math.abs(item.selectWidth - item.pickWidth) <= 1,
+          '双人剧场下拉框的主框应由 select 本身承担，展开列表才能与主框同宽'
+        )
       }
       assert.equal(
         await page.locator('.cast-pick__select .select-wrap__chevron').count(),
         2,
         'A/B 下拉框应有统一的圆角箭头'
+      )
+
+      const duetClockUi = await page.evaluate(() => {
+        const clock = document.querySelector('.duet-clock')
+        const hint = document.querySelector('.duet-console > .hint')
+        const footnote = document.querySelector('.duet-console > .console-footnote')
+        const clockStyle = getComputedStyle(clock)
+        return {
+          boxShadow: clockStyle.boxShadow,
+          backgroundImage: clockStyle.backgroundImage,
+          backgroundColor: clockStyle.backgroundColor,
+          hintFontSize: getComputedStyle(hint).fontSize,
+          footnoteFontSize: getComputedStyle(footnote).fontSize
+        }
+      })
+      assert.equal(duetClockUi.boxShadow, 'none', '倒计时框不要添加刻意的阴影')
+      assert.equal(
+        duetClockUi.backgroundImage,
+        'none',
+        '倒计时框应沿用舞台背景，不单独添加底色'
+      )
+      assert.equal(duetClockUi.backgroundColor, 'rgba(0, 0, 0, 0)')
+      assert.equal(
+        duetClockUi.hintFontSize,
+        duetClockUi.footnoteFontSize,
+        '双人剧场导演台的两段小字提示字号应一致'
       )
 
       const duetShell = await page.evaluate(() => {
