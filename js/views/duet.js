@@ -80,10 +80,12 @@
       '          <span class="select-wrap__chevron" aria-hidden="true">' + Echo.icon('chevronDown', 16) + '</span>' +
       '        </span>' +
       '      </div>' +
-      '      <button class="swap-btn" type="button" id="duet-swap" title="交换 A / B" aria-label="交换两位智能体">' +
+      '      <div class="swap-row">' +
+      '        <label class="field-label" for="duet-b">智能体 B</label>' +
+      '        <button class="swap-btn" type="button" id="duet-swap" title="交换 A / B" aria-label="交换两位智能体">' +
       Echo.icon('swap', 16) +
-      '      </button>' +
-      '      <label class="field-label" for="duet-b">智能体 B</label>' +
+      '        </button>' +
+      '      </div>' +
       '      <div class="cast-pick">' +
       '        <span class="cast-tag cast-tag--b">B</span>' +
       '        <span class="cast-pick__select">' +

@@ -1924,14 +1924,30 @@ select option:checked {
   background: var(--sage);
 }
 
+/* 交换按钮单独占一行，B 标签放在同一行左侧；按钮与 A/B 两个选择框的中点对齐。 */
+.swap-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.swap-row .field-label {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+
 .swap-btn {
-  align-self: center;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
-  margin: 1px 0;
+  margin: 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
@@ -2061,6 +2077,12 @@ select option:checked {
   width: 21px;
   height: 21px;
   font-size: 11px;
+}
+
+/* 舞台只镜像 B：A 角标留在左上，B 角标放到右上，与 A 左右对称。 */
+.spotlight--b .spotlight__tag {
+  right: 6px;
+  left: auto;
 }
 
 .spotlight__status {

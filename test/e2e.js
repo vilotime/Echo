@@ -516,6 +516,63 @@ async function main() {
         2,
         'A/B 下拉框应有统一的圆角箭头'
       )
+
+      const stageTagOffsets = await page.evaluate(() => {
+        const result = {}
+        for (const side of ['a', 'b']) {
+          const card = document.querySelector('[data-spotlight="' + side + '"]')
+          const tag = card.querySelector('.spotlight__tag')
+          const cardBox = card.getBoundingClientRect()
+          const tagBox = tag.getBoundingClientRect()
+          result[side] = {
+            left: tagBox.left - cardBox.left,
+            right: cardBox.right - tagBox.right
+          }
+        }
+        return result
+      })
+      assert.ok(stageTagOffsets.a.left < 10, 'A 的角标应留在左上')
+      assert.ok(stageTagOffsets.b.right < 10, 'B 的角标应镜像到右上')
+      assert.ok(
+        Math.abs(stageTagOffsets.a.left - stageTagOffsets.b.right) <= 1,
+        'B 的角标应与 A 对应位置对称'
+      )
+
+      const swapAlignment = await page.evaluate(() => {
+        const picks = document.querySelectorAll('.console-section .cast-pick')
+        const pickA = picks[0].getBoundingClientRect()
+        const pickB = picks[1].getBoundingClientRect()
+        const swap = document.getElementById('duet-swap').getBoundingClientRect()
+        const labelB = document.querySelector('label[for="duet-b"]').getBoundingClientRect()
+        const section = document.querySelector('.console-section').getBoundingClientRect()
+        return {
+          centerDelta:
+            (swap.top + swap.bottom) / 2 - (pickA.bottom + pickB.top) / 2,
+          topGap: swap.top - pickA.bottom,
+          bottomGap: pickB.top - swap.bottom,
+          labelCenterDelta:
+            (labelB.top + labelB.bottom) / 2 - (swap.top + swap.bottom) / 2,
+          horizontalDelta:
+            (swap.left + swap.right) / 2 - (section.left + section.right) / 2
+        }
+      })
+      assert.ok(
+        Math.abs(swapAlignment.centerDelta) <= 1,
+        '交换按钮应与 A/B 选择框的垂直中点对齐'
+      )
+      assert.ok(
+        Math.abs(swapAlignment.topGap - swapAlignment.bottomGap) <= 1,
+        '交换按钮上下间距应相等'
+      )
+      assert.ok(
+        Math.abs(swapAlignment.labelCenterDelta) <= 1,
+        '「智能体 B」标签应与交换按钮同排'
+      )
+      assert.ok(
+        Math.abs(swapAlignment.horizontalDelta) <= 1,
+        '交换按钮应保持水平居中'
+      )
+
       await page.fill('#duet-duration', '1')
       await page.fill('#duet-interval', '1')
       await page.click('#duet-start')
