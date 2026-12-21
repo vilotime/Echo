@@ -65,8 +65,10 @@
   --clock-text: var(--ink);
   --clock-label: var(--accent);
   --clock-caption: var(--muted);
-  --user-bubble-bg: #27231f;
-  --me-avatar-bg: #27231f;
+  --user-bubble-bg: #f0d5c4;
+  --user-bubble-text: #3a281e;
+  --user-bubble-border: #e3c1ad;
+  --me-avatar-bg: #a84427;
   --placeholder: #a89c8c;
   --scrollbar-thumb: #cbbfab;
   --scrollbar-thumb-hover: #b7aa95;
@@ -1898,7 +1900,7 @@ select option:checked {
 
 .msg {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 9px;
   max-width: 88%;
 }
@@ -1915,6 +1917,7 @@ select option:checked {
 .msg__body {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
 }
@@ -1944,21 +1947,19 @@ select option:checked {
 .bubble {
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 18px 18px 18px 6px;
+  border-radius: var(--radius-button);
   background: var(--surface);
   color: var(--text);
   font-size: 13px;
   line-height: 1.78;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  box-shadow: 0 8px 20px -18px rgba(45, 36, 25, 0.55);
 }
 
 .msg--user .bubble {
-  border-color: var(--user-bubble-bg);
-  border-radius: 18px 18px 6px 18px;
+  border-color: var(--user-bubble-border);
   background: var(--user-bubble-bg);
-  color: #fdf7ed;
+  color: var(--user-bubble-text);
 }
 
 .bubble--stream {
@@ -2509,7 +2510,7 @@ select option:checked {
 
 .duet-line {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 9px;
   max-width: 86%;
 }
@@ -2530,6 +2531,7 @@ select option:checked {
 .duet-line__body {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
 }
@@ -2558,13 +2560,11 @@ select option:checked {
 
 .duet-line--right .bubble {
   border-color: #d3e0d8;
-  border-radius: 18px 18px 6px 18px;
   background: #e9f0ec;
   color: #253c34;
 }
 
 .duet-line--left .bubble {
-  border-radius: 18px 18px 18px 6px;
   background: var(--surface);
 }
 
@@ -3174,7 +3174,8 @@ select option:checked {
   --clock-text: #fff8ee;
   --clock-caption: rgba(255, 247, 237, 0.68);
   --user-bubble-bg: #4a2e22;
-  --me-avatar-bg: #4a2e22;
+  --user-bubble-text: #fdf7ed;
+  --user-bubble-border: #4a2e22;
   --placeholder: #8f8372;
   --scrollbar-thumb: #514539;
   --scrollbar-thumb-hover: #6e5f4e;

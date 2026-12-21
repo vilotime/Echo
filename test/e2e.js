@@ -703,6 +703,42 @@ async function main() {
         '新话题的总结标题应出现在左侧话题列表'
       )
 
+      const bubbleLayout = await page.evaluate(() => {
+        const read = (selector) => {
+          const row = document.querySelector(selector)
+          const avatar = row.querySelector('.avatar')
+          const bubble = row.querySelector('.bubble')
+          const avatarBox = avatar.getBoundingClientRect()
+          const bubbleBox = bubble.getBoundingClientRect()
+          const style = getComputedStyle(bubble)
+          return {
+            avatarTop: avatarBox.top,
+            bubbleTop: bubbleBox.top,
+            shadow: style.boxShadow,
+            radii: [
+              style.borderTopLeftRadius,
+              style.borderTopRightRadius,
+              style.borderBottomRightRadius,
+              style.borderBottomLeftRadius
+            ]
+          }
+        }
+        return {
+          user: read('.msg--user'),
+          assistant: read('.msg--assistant')
+        }
+      })
+      for (const side of ['user', 'assistant']) {
+        assert.ok(
+          bubbleLayout[side].avatarTop < bubbleLayout[side].bubbleTop,
+          '头像应位于气泡上方（头像顶部对齐消息顶部）'
+        )
+        assert.equal(bubbleLayout[side].shadow, 'none', '聊天框不要阴影')
+        for (const radius of bubbleLayout[side].radii) {
+          assert.equal(radius, '14px', '消息气泡圆角应与页面按钮统一，不带小尾巴')
+        }
+      }
+
       const state = await (await fetch(baseUrl + '/__state')).json()
       const lastRequest = state.requests.filter((item) => item.mode === 'chat').pop()
       assert.equal(lastRequest.stream, true)
@@ -758,6 +794,59 @@ async function main() {
         0,
         '动态生成的发送、新话题和话题操作按钮也不能设置 title 悬浮提示'
       )
+
+      const readUserBubbleColors = () =>
+        page.evaluate(() => {
+          const bubble = document.querySelector('.msg--user .bubble')
+          const avatar = document.querySelector('.msg--user .avatar--me')
+          return {
+            bubble: getComputedStyle(bubble).backgroundColor,
+            text: getComputedStyle(bubble).color,
+            avatar: getComputedStyle(avatar).backgroundColor
+          }
+        })
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.waitForFunction(
+        () => document.documentElement.dataset.theme === 'light'
+      )
+      const lightUserMessage = await readUserBubbleColors()
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await page.waitForFunction(
+        () => document.documentElement.dataset.theme === 'dark'
+      )
+      const darkUserMessage = await readUserBubbleColors()
+      await page.emulateMedia({ colorScheme: null })
+      assert.equal(
+        lightUserMessage.bubble,
+        'rgb(240, 213, 196)',
+        '浅色模式用户气泡应使用更浅的暖桃色'
+      )
+      assert.equal(
+        lightUserMessage.text,
+        'rgb(58, 40, 30)',
+        '浅色模式用户气泡应使用深色文字'
+      )
+      assert.equal(
+        darkUserMessage.bubble,
+        'rgb(74, 46, 34)',
+        '深色模式用户气泡应保持原来的暖棕色'
+      )
+      assert.equal(
+        darkUserMessage.text,
+        'rgb(253, 247, 237)',
+        '深色模式用户气泡应保持浅色文字'
+      )
+      assert.notEqual(
+        lightUserMessage.avatar,
+        lightUserMessage.bubble,
+        '自己的头像和气泡不应使用相同颜色'
+      )
+      assert.notEqual(
+        darkUserMessage.avatar,
+        darkUserMessage.bubble,
+        '自己的头像和气泡不应使用相同颜色'
+      )
+      assert.equal(lightUserMessage.avatar, 'rgb(168, 68, 39)')
       await page.mouse.move(1200, 40)
       await page.screenshot({ path: path.join(shotsDir, '04-chat.png') })
     })
@@ -1163,6 +1252,38 @@ async function main() {
       assert.ok(secondTurnAt - duetFirstTurnAt >= 800, '第二句应在发言间隔后出现')
       await page.waitForFunction(() => document.querySelectorAll('.duet-line').length >= 3)
 
+      const duetBubbleLayout = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('.duet-line')).map((line) => {
+          const avatar = line.querySelector('.duet-line__avatar .avatar')
+          const bubble = line.querySelector('.bubble')
+          const avatarBox = avatar.getBoundingClientRect()
+          const bubbleBox = bubble.getBoundingClientRect()
+          const style = getComputedStyle(bubble)
+          return {
+            avatarTop: avatarBox.top,
+            bubbleTop: bubbleBox.top,
+            shadow: style.boxShadow,
+            radii: [
+              style.borderTopLeftRadius,
+              style.borderTopRightRadius,
+              style.borderBottomRightRadius,
+              style.borderBottomLeftRadius
+            ]
+          }
+        })
+      )
+      assert.ok(duetBubbleLayout.length >= 3)
+      for (const line of duetBubbleLayout) {
+        assert.ok(
+          line.avatarTop < line.bubbleTop,
+          '双人剧场的头像也应位于气泡上方'
+        )
+        assert.equal(line.shadow, 'none', '双人剧场聊天框也不要阴影')
+        for (const radius of line.radii) {
+          assert.equal(radius, '14px', '双人剧场气泡圆角也应由统一变量控制')
+        }
+      }
+
       const lineTexts = await lines.allTextContents()
       assert.match(lineTexts[0], /测试智能体A改/)
       assert.match(lineTexts[1], /测试智能体B/)
@@ -1278,6 +1399,46 @@ async function main() {
             .length >= 2,
         '第二场双人场次保存'
       )
+    })
+
+    await step('单人对话：短回复的智能体气泡随内容收缩', async () => {
+      await control(mock, 'short')
+      await page.click('[data-nav="chat"]')
+      await page.waitForFunction(() => {
+        const input = document.getElementById('chat-input')
+        return Boolean(input && !input.disabled)
+      })
+      await page.fill('#chat-input', '短回复')
+      await page.click('#chat-send')
+      await page.waitForFunction(
+        () => {
+          const bubbles = document.querySelectorAll('.msg--assistant .bubble')
+          const last = bubbles[bubbles.length - 1]
+          return Boolean(
+            last &&
+              last.textContent === '好' &&
+              !document.querySelector('.msg--streaming')
+          )
+        },
+        null,
+        { timeout: 5000 }
+      )
+      const shortBubble = await page.evaluate(() => {
+        const rows = document.querySelectorAll('.msg--assistant')
+        const row = rows[rows.length - 1]
+        const bubble = row.querySelector('.bubble')
+        const meta = row.querySelector('.msg__meta')
+        return {
+          bubbleWidth: bubble.getBoundingClientRect().width,
+          metaWidth: meta.getBoundingClientRect().width
+        }
+      })
+      assert.ok(
+        shortBubble.bubbleWidth < shortBubble.metaWidth,
+        '智能体短回复的气泡宽度应随内容收缩，不应被名字/时间撑宽'
+      )
+      assert.ok(shortBubble.bubbleWidth < 120)
+      await control(mock, 'normal')
     })
 
     await step('清除 API Key 后：单人对话禁用输入并给出引导', async () => {

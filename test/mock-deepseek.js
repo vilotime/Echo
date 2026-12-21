@@ -14,7 +14,7 @@ function sleep(ms) {
 
 function createMockServer() {
   const state = {
-    mode: 'normal', // normal | slow | empty | error | unauthorized
+    mode: 'normal', // normal | slow | short | empty | error | unauthorized
     titleMode: 'normal', // normal | slow | empty | error
     requests: [],
     connections: 0
@@ -66,7 +66,8 @@ function createMockServer() {
       return
     }
 
-    const text = mode === 'empty' ? '' : replyTextFor(body)
+    const text =
+      mode === 'empty' ? '' : mode === 'short' ? '好' : replyTextFor(body)
     const slow = mode === 'slow'
     const chunkSize = slow ? 2 : 4
     const delay = slow ? 220 : 25

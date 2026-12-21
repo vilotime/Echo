@@ -17,7 +17,7 @@
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
 9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持紧凑**，不再单独占满一行；API 卡片不要把剩余高度拉成底部大块留白。窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
-10. **外观设置**：默认跟随系统，可选浅色 / 深色。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；整个页面的背景光影要连续贯穿导航与内容区，不能只留在侧栏。深色模式使用深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
+10. **外观设置**：默认跟随系统，可选浅色 / 深色。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；整个页面的背景光影要连续贯穿导航与内容区，不能只留在侧栏。深色模式使用深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次；自己的头像使用 `--me-avatar-bg`，不要与气泡同色。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
 11. **底部悬浮提示**：圆角统一使用 `--radius-button`（当前 14px），不要继续用 999px 胶囊或整条绿色底；成功提示使用暖色墨底和鼠尾草色小圆点 / 边框，错误提示使用暗红底和浅红小圆点，深浅色都要可读。
 12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。`document.title` 仍保留用于窗口标题。
 13. **历史场次悬浮框**：`.history-modal` 纵向铺满可用高度（`height: calc(100vh - 68px)`），`.history-body` 保留内部滚动；不要把弹窗缩回内容高度。
@@ -25,6 +25,7 @@
 15. **双人剧场倒计时框**：直接沿用双人舞台背景（透明底、细边框、大号衬线数字），文字与边框随浅 / 深色主题变化，不要单独铺底色、不要加阴影；窄窗口下随网格和字号收缩。
 16. **聊天页列表悬浮**：未选中的智能体 / 话题行 hover 使用与侧栏相同的浅色反馈（`--rail-hover-bg` 复用 `--sidebar-hover-bg`），不要用更白的自定义高亮；选中行 hover 保持 `--selected-bg` 不变。
 17. **双人剧场两段小字提示**：导演台的时长说明 `.hint` 与「对谈内容会发送给 DeepSeek API…」`.console-footnote` 字号一致（当前 11.5px）。
+18. **聊天页和双人剧场消息样式**：头像在上、气泡在下（头像顶端对齐消息顶部，名字和时间保留在气泡上方）；气泡四角统一使用 `var(--radius-button)`（当前 14px，与页面按钮曲率一致），不带小尾巴，也不加阴影。气泡宽度必须随内容收缩，短回复不能被名字 / 时间行或父容器撑宽（`.msg__body` / `.duet-line__body` 自身为 `align-items: flex-start`，用户气泡侧为 `flex-end`）。单人聊天里自己的气泡和头像不要同色：浅色模式气泡使用浅暖桃色 `#f0d5c4`、深色文字 `#3a281e`；深色模式气泡保持暖棕 `#4a2e22`、浅色文字 `#fdf7ed`；自己的头像使用砖橙强调色 `#a84427`。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -202,6 +203,7 @@ const [agents, settings, threads] = await Promise.all([
 - 单人页是三栏结构（左中右）：左侧 `.agent-rail` 智能体列表（`#chat-agent-list`），中间 `.topic-rail` 话题列表（`#chat-topic-list`），右侧 `.chat-panel`。三栏共用同一个 `.chat-layout.panel`，内部用竖线分隔，不要拆成三个独立面板。左列点击智能体只切换当前对象；中列只显示当前智能体的话题，顶部「新话题」创建空草稿。不要改成单列内嵌折叠树，也不要恢复智能体下拉菜单。
 - 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）；中间列有 `TOPICS` 标题、话题数量、`#chat-new-topic` 和话题列表。话题标题初始取第一条用户消息截断（纯字符串）；新话题收到第一条助手回复后，主进程会用当前模型总结一个简短标题并只更新索引标题，成功后只刷新话题列表/头部，不重绘消息滚动区。标题总结只发送首条 user 消息与首条 assistant 消息（各截断约 1,500 字），不发送身份与角色、语料或其余历史；用户手动重命名、标题已不是回退标题、或话题已删除时不得覆盖。旧话题、迁移话题和已有话题不自动改标题。支持打开、切换、内联重命名、删除（确认框标题仍为 `Echo-hint`）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
 - 选中的智能体/话题行在 hover 时必须保持选中底色，不能变成白色：`.agent-pick.is-active:hover` / `.topic-pick.is-active:hover` 与对应选中规则使用同一组 `--selected-bg` / `--selected-border`。未选中的行 hover 使用与侧栏相同的浅色反馈（`--rail-hover-bg` 复用 `--sidebar-hover-bg`），不要更白。切换已读话题时优先用 `Echo.historyStore.peekThread(id)` 同步渲染；智能体/话题行在 `pointerover` / `focusin` 时预取目标消息，避免 `.chat-loading` 闪一下。
+- 消息布局：`.msg` 使用 `align-items: flex-start`，头像在上、气泡在下（名字和时间仍在气泡上方）；`.bubble` 四角统一 `var(--radius-button)`（14px），不要保留一角的 `6px` 小尾巴，也不加阴影。`.msg__body` 默认 `align-items: flex-start`，用户侧为 `flex-end`，这样智能体的短回复气泡会按内容收缩，不会被更长的时间/名字行撑宽。用户气泡和头像不同色：浅色模式气泡 `#f0d5c4`（深色文字 `#3a281e`），深色模式气泡保持 `#4a2e22`（浅色文字 `#fdf7ed`），头像使用 `#a84427`。
 - 流式生成或话题加载期间禁用智能体切换、话题切换和新建话题；删除当前话题后回到该智能体最近的话题或新草稿。智能体删除后，其条目仍出现在左列并标为「已删除」，中列只显示历史话题，不能发送或新建；保留的智能体快照只含名称/emoji/底色，不复制上传的头像 data URL，避免 index 被多份大头像撑大。
 - 打开/返回对话页时，`chat.js` 的 `mounted()` 负责把聊天区滚到最新一条；视图工厂执行时元素尚未插入文档，`scrollHeight` 为 0，只在那里调用 `scrollToBottom()` 会导致每次打开都停在顶部。话题消息是异步读取的，加载完成后再滚到底部；切换智能体或话题时已挂载，`renderMessages()` 会直接滚到底部。
 - 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
@@ -228,7 +230,7 @@ const [agents, settings, threads] = await Promise.all([
 - `transcript`：已完成对白；`draft`：当前流式草稿（不写入 transcript）；
 - `currentThreadId`：当前场次在 `history` 中的 id；`starting`、`historyViewing`、`historyThread` 等用于保存和只读回放。
 
-面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。导演台的时长说明 `.hint` 与底部说明 `.console-footnote` 字号一致（11.5px）。
+面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。导演台的时长说明 `.hint` 与底部说明 `.console-footnote` 字号一致（11.5px）。双人剧场的对白 `.duet-line` 同样头像在上、气泡在下，`.bubble` 圆角使用统一的 `var(--radius-button)`（14px），不带小尾巴。
 
 所有页面共用同一个 `.page` 的 `page-in` 动画，不要给双人剧场另加位移/缩放或延迟动画。已知某台测试笔记本在**电池供电**时，GPU 调度/节能会让第一次切页的首帧合成变慢，出现空白帧；**插电时正常**。关闭硬件加速也会暂时正常，但滚动会明显变卡，所以不要用 `--disable-gpu`、`app.disableHardwareAcceleration()`、启动预热或暂停动画来规避；根因在电源/GPU 调度，不在页面合并或动画代码。合并后的双人面板仍是一体式 `.duet-layout.panel`，不要改回两个独立面板。
 
@@ -533,6 +535,7 @@ API 地址规范化（`main/api-url.js`）：
 - 底部悬浮提示 `.toast` 也使用 `--radius-button`，不要恢复 999px 胶囊；成功提示使用暖色墨底 + 鼠尾草色 `::before` 小圆点 / 边框，错误提示使用暗红底 + 浅红小圆点，浅色/深色各有一组 `--toast-*` 变量；不要再使用整条绿色成功底。
 - 设置页 `.settings-layout` 使用约 `1.05fr / 1fr` 的两列比例与 `align-items: stretch`，左列是 `.settings-main`：外观卡片在上、API 卡片在下；外观 `flex: 1` 只吸收少量剩余高度并保持单行紧凑，API 卡片保持自然高度，避免底部出现大块空白。右列 `.settings-side > .panel:last-child` 仍设 `flex: 1`，让两列卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
 - 聊天页未选中的智能体/话题行 hover 使用 `--rail-hover-bg`（复用侧栏 `--sidebar-hover-bg`），不能使用过白的自定义高亮；选中行 hover 仍保持选中底色。
+- 聊天页和双人剧场的消息都不显示气泡小尾巴和阴影：`.msg` / `.duet-line` 头像顶部对齐消息顶部、气泡在下方；`.bubble` 四角统一 `var(--radius-button)`（14px），用户气泡和双人剧场的左右气泡不再留 `6px` 尾巴角。`.msg__body` / `.duet-line__body` 默认 `align-items: flex-start`（用户气泡侧 `flex-end`），短回复气泡必须随内容收缩，不能被名字/时间行撑宽。单人聊天里自己的头像和气泡必须异色：浅色模式用户气泡用浅暖桃色和深色文字，深色模式保持暖棕气泡和浅色文字，头像使用砖橙。
 - 双人剧场倒计时框 `.duet-clock` 直接透出舞台背景（不铺独立底色），保留 `--clock-border` / `--clock-text` / `--clock-label` / `--clock-caption` 主题变量和细边框，不加 box-shadow；`.duet-stage` 中间列和字号用 `clamp()` 随窗口收缩。
 - 主题使用 `<html data-theme="light|dark">`，而不是 `@media (prefers-color-scheme: dark)` 直接控制颜色。`js/theme.js` 在 `<head>` 根据 localStorage 的 `echo.theme` 与 `prefers-color-scheme` 预设，`app.js::boot` 用 `settings.theme` 同步；设置页切换时调用 `window.EchoTheme.apply`。`nativeTheme.themeSource` 只负责主进程原生主题与窗口背景，不要依赖它驱动渲染层 CSS（实测当前 Electron 的 renderer matchMedia 不会随它变化）。
 - 深色变量与覆盖写在 `:root[data-theme="dark"]` 下，使用 CSS nesting；浅色变量在 `:root`。浅色模式主背景用 `--ambient-*`（暖色低白），全局 `.app-shell` 承载横跨侧栏与内容区的连续径向光；不要把光影只放回 `.sidebar::before/after`。浅色模式侧栏是暖色半透明底、深色文字，深色模式侧栏保持深色；深色用户自己的消息气泡必须使用 `--user-bubble-bg`，不要复用 `--ink`。
@@ -554,8 +557,8 @@ API 地址规范化（`main/api-url.js`）：
 - 设置保存、外观与 API 同列且外观位于 API 上方并保持紧凑、API 卡片底部无大块留白、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
 - 外观与界面：默认 `theme: 'system'` 且 `nativeTheme.themeSource === 'system'`；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角、暖色墨底和鼠尾草色小圆点；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
-- 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；首条助手回复后发起标题总结请求（首轮首条消息、`max_tokens` 128、不照抄首条消息；reasoner 也不发送 `temperature`），标题写入历史索引且旧话题/已有话题不重复触发；选中的智能体/话题行 hover 保持底色不变白，未选中行 hover 使用与侧栏相同的浅色反馈；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
-- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，历史场次弹窗纵向铺满可用高度；页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头，选择框与 picker 同宽、间距 6px；导演台两段小字提示字号一致；倒计时框沿用舞台背景、使用细边框且无阴影；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；
+- 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；首条助手回复后发起标题总结请求（首轮首条消息、`max_tokens` 128、不照抄首条消息；reasoner 也不发送 `temperature`），标题写入历史索引且旧话题/已有话题不重复触发；头像在上、气泡在下，气泡圆角统一为 14px，无小尾巴、无阴影；智能体短回复气泡随内容收缩，不被名字/时间行撑宽；浅色模式用户气泡为浅暖桃色、深色文字，深色模式保持暖棕气泡、浅色文字，头像与气泡异色；选中的智能体/话题行 hover 保持底色不变白，未选中行 hover 使用与侧栏相同的浅色反馈；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，历史场次弹窗纵向铺满可用高度；页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头，选择框与 picker 同宽、间距 6px；导演台两段小字提示字号一致；倒计时框沿用舞台背景、使用细边框且无阴影；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；对白头像在上、气泡在下，气泡圆角统一为 14px、无小尾巴、无阴影；
 - 旧版 `chats.json` 首次启动迁移为单人话题（标题/消息/快照正确，原文件保留）；异常退出遗留的 `running` 双人场次在重启时标记为 `interrupted`，已有对白保留；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
@@ -566,9 +569,9 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,308 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,295 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
 
-Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,634,249 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,634,245 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
 
 仍未验证：
 
