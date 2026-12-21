@@ -15,11 +15,31 @@ function sleep(ms) {
 function createMockServer() {
   const state = {
     mode: 'normal', // normal | slow | empty | error | unauthorized
+    titleMode: 'normal', // normal | slow | empty | error
     requests: [],
     connections: 0
   }
 
+  function isTitleRequest(body) {
+    const messages = Array.isArray(body.messages) ? body.messages : []
+    const system = messages.find((item) => item.role === 'system')
+    return Boolean(
+      system && String(system.content || '').includes('Echo 的话题标题生成器')
+    )
+  }
+
+  function titleReplyFor(body) {
+    const messages = Array.isArray(body.messages) ? body.messages : []
+    const user = messages.find((item) => item.role === 'user')
+    const content = user ? String(user.content || '') : ''
+    if (content.includes('你好，测试一下')) return '初次见面'
+    if (content.includes('第二段话题')) return '继续聊第二段'
+    if (content.includes('reasoner 测试')) return '推理模式测试'
+    return '自动总结标题'
+  }
+
   function replyTextFor(body) {
+    if (isTitleRequest(body)) return titleReplyFor(body)
     const messages = Array.isArray(body.messages) ? body.messages : []
     const system = messages.find((item) => item.role === 'system')
     const systemText = system ? String(system.content || '') : ''
@@ -33,20 +53,21 @@ function createMockServer() {
     return '（' + name + '）这是第' + count + '条测试回复，收到啦。'
   }
 
-  async function handleChat(req, res, body) {
-    if (state.mode === 'error') {
+  async function handleChat(req, res, body, titleRequest) {
+    const mode = titleRequest ? state.titleMode : state.mode
+    if (mode === 'error') {
       res.writeHead(500, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'mock failure' } }))
       return
     }
-    if (state.mode === 'unauthorized') {
+    if (mode === 'unauthorized') {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'mock unauthorized' } }))
       return
     }
 
-    const text = state.mode === 'empty' ? '' : replyTextFor(body)
-    const slow = state.mode === 'slow'
+    const text = mode === 'empty' ? '' : replyTextFor(body)
+    const slow = mode === 'slow'
     const chunkSize = slow ? 2 : 4
     const delay = slow ? 220 : 25
 
@@ -108,19 +129,33 @@ function createMockServer() {
           input = {}
         }
         if (typeof input.mode === 'string') state.mode = input.mode
+        if (typeof input.titleMode === 'string') state.titleMode = input.titleMode
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, mode: state.mode }))
+        res.end(
+          JSON.stringify({
+            ok: true,
+            mode: state.mode,
+            titleMode: state.titleMode
+          })
+        )
         return
       }
 
       if (url.pathname === '/__state' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ mode: state.mode, requests: state.requests }))
+        res.end(
+          JSON.stringify({
+            mode: state.mode,
+            titleMode: state.titleMode,
+            requests: state.requests
+          })
+        )
         return
       }
 
       if (url.pathname === '/__reset' && req.method === 'POST') {
         state.mode = 'normal'
+        state.titleMode = 'normal'
         state.requests = []
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ ok: true }))
@@ -155,9 +190,10 @@ function createMockServer() {
           res.end(JSON.stringify({ error: { message: 'mock invalid key' } }))
           return
         }
+        const titleRequest = isTitleRequest(body)
         state.requests.push({
           at: Date.now(),
-          mode: 'chat',
+          mode: titleRequest ? 'title' : 'chat',
           model: body.model,
           stream: body.stream,
           max_tokens: body.max_tokens,
@@ -165,7 +201,7 @@ function createMockServer() {
           messages: body.messages
         })
         try {
-          await handleChat(req, res, body)
+          await handleChat(req, res, body, titleRequest)
         } catch (error) {
           console.error('[mock] chat handler failed:', error)
           if (!res.headersSent) {

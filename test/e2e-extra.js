@@ -282,12 +282,29 @@ async function main() {
         )
         return threads.some((thread) => thread.messageCount >= 2)
       }, '单人话题写入历史')
+      await waitFor(() => {
+        const threads = historyIndex().threads.filter(
+          (thread) => thread.kind === 'single' && thread.agentId === agentA.id
+        )
+        return threads.some((thread) => thread.title === '推理模式测试')
+      }, 'reasoner 话题标题总结写入历史')
       const thread = historyIndex().threads.find(
         (item) => item.kind === 'single' && item.agentId === agentA.id
       )
       assert.ok(thread)
-      assert.equal(thread.title, 'reasoner 测试')
+      assert.equal(thread.title, '推理模式测试')
       assert.equal(readThreadDocument(thread.id).messages.length, 2)
+      const titleState = await (await fetch(baseUrl + '/__state')).json()
+      const titleRequest = titleState.requests
+        .filter((item) => item.mode === 'title')
+        .pop()
+      assert.ok(titleRequest)
+      assert.equal(titleRequest.model, 'deepseek-reasoner')
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(titleRequest, 'temperature'),
+        false
+      )
+      assert.equal(titleRequest.max_tokens, 128)
     })
 
     await step('删除智能体时保留历史话题', async () => {
@@ -328,7 +345,7 @@ async function main() {
       assert.match(deletedChat.banner, /已被删除/)
       assert.equal(deletedChat.inputDisabled, true)
       assert.equal(deletedChat.newTopicDisabled, true)
-      assert.deepEqual(deletedChat.titles, ['reasoner 测试'])
+      assert.deepEqual(deletedChat.titles, ['推理模式测试'])
       await page.click('[data-nav="agents"]')
       await page.waitForFunction(
         () => document.querySelectorAll('.agent-card').length === 1

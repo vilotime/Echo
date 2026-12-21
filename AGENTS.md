@@ -10,13 +10,17 @@
 
 1. **原生 HTML / CSS / JavaScript**。不要引入 React、Vue、TypeScript、Vite、打包器等。
 2. **`index.html` 直接在项目根目录**。不要重新引入 `src/`、`src/renderer/` 这类中间层；`main.js`、`preload.js` 也在根目录。
-3. **DeepSeek 只用于真正的会话**。创建智能体时不要额外调用 API 做“风格提炼”；身份与角色、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。
+3. **DeepSeek 用于会话、新单人话题的标题总结和连接测试**。创建智能体时不要额外调用 API 做“风格提炼”；身份与角色、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。新单人话题首轮回复后生成一个总结标题是用户要求的功能，只发送首条用户消息和首条助手回复，不得用于风格提取。
 4. **单人对白保存条数不设上限**。持久化到主进程的用户数据目录，不要用 `localStorage` 存聊天记录，也不要截断固定条数。
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
 9. 设置页左右两列的卡片底部必须对齐；窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
+10. **外观设置**：默认跟随系统，可选浅色 / 深色。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；整个页面的背景光影要连续贯穿导航与内容区，不能只留在侧栏。深色模式使用深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
+11. **底部悬浮提示**：圆角统一使用 `--radius-button`（当前 14px），不要继续用 999px 绿色胶囊；成功提示使用主题的 `--toast-success-bg`（sage 绿），深浅色都要可读。
+12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。`document.title` 仍保留用于窗口标题。
+13. **历史场次悬浮框**：`.history-modal` 纵向铺满可用高度（`height: calc(100vh - 68px)`），`.history-body` 保留内部滚动；不要把弹窗缩回内容高度。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -67,6 +71,7 @@ main/
   store.js              agents.json、settings.json、secrets.json、history/index.json + 每话题文件
 js/
   app.js                启动、导航、导航守卫、modal-root 清空、全局错误页
+  theme.js              启动前应用 data-theme；运行时主题入口（window.EchoTheme）和系统外观监听
   icons.js              内联 SVG 图标（Echo.icon）
   utilities.js          escapeHtml、avatarMarkup、formatClock、toast、图片压缩
   prompts.js            身份与角色 + 语料 system prompt、单人/双人消息构建、示例语料
@@ -139,12 +144,15 @@ const [agents, settings, threads] = await Promise.all([
 
 - `state.agents = agents`
 - `state.settings = settings`
+- `if (window.EchoTheme) window.EchoTheme.apply(settings.theme)` 把外观偏好同步到 `<html data-theme>`（主题镜像先由 `js/theme.js` 在 `<head>` 中处理，避免启动闪烁）
 - `Echo.historyStore.init(threads)` 灌入历史索引缓存（不加载所有话题消息）
 - 挂载 `chat` 页面
 
 `history.list()` 的第一次调用会把旧 `chats.json` 迁移为话题文件，并把上次异常退出遗留的 `running` 双人场次收尾为 `interrupted`。所以 boot 必须尽早调用它，然后再启动任何双人场次。新增需要启动时加载的数据时，要同步修改 boot 和 `history-store.js` 的缓存接口。
 
 ### 3.3 命名空间与脚本顺序
+
+`index.html` 的 `<head>` 中，`styles.css` 之前有专门的 `js/theme.js`，它在解析样式表之前就设置 `<html data-theme>`，避免深色系统启动时闪一下浅色。这个脚本不依赖 `window.Echo`，运行时入口是 `window.EchoTheme.apply(theme)`。
 
 `index.html` 底部顺序：
 
@@ -188,7 +196,8 @@ const [agents, settings, threads] = await Promise.all([
 
 - 见 `js/views/chat.js`。使用 `Echo.historyStore` 按话题保存：索引在 `history/index.json`，消息在 `history/threads/<threadId>.json`。每次追加用户消息、助手完整回复、停止时的部分回复后保存完整消息快照；保存队列按话题串行，避免旧快照覆盖新消息。
 - 单人页是三栏结构（左中右）：左侧 `.agent-rail` 智能体列表（`#chat-agent-list`），中间 `.topic-rail` 话题列表（`#chat-topic-list`），右侧 `.chat-panel`。三栏共用同一个 `.chat-layout.panel`，内部用竖线分隔，不要拆成三个独立面板。左列点击智能体只切换当前对象；中列只显示当前智能体的话题，顶部「新话题」创建空草稿。不要改成单列内嵌折叠树，也不要恢复智能体下拉菜单。
-- 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）；中间列有 `TOPICS` 标题、话题数量、`#chat-new-topic` 和话题列表。话题标题取第一条用户消息截断（纯字符串，不调用模型），支持打开、切换、内联重命名、删除（确认框标题仍为 `Echo-hint`）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
+- 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）；中间列有 `TOPICS` 标题、话题数量、`#chat-new-topic` 和话题列表。话题标题初始取第一条用户消息截断（纯字符串）；新话题收到第一条助手回复后，主进程会用当前模型总结一个简短标题并只更新索引标题，成功后只刷新话题列表/头部，不重绘消息滚动区。标题总结只发送首条 user 消息与首条 assistant 消息（各截断约 1,500 字），不发送身份与角色、语料或其余历史；用户手动重命名、标题已不是回退标题、或话题已删除时不得覆盖。旧话题、迁移话题和已有话题不自动改标题。支持打开、切换、内联重命名、删除（确认框标题仍为 `Echo-hint`）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
+- 选中的智能体/话题行在 hover 时必须保持选中底色，不能变成白色：`.agent-pick.is-active:hover` / `.topic-pick.is-active:hover` 与对应选中规则使用同一组 `--selected-bg` / `--selected-border`。切换已读话题时优先用 `Echo.historyStore.peekThread(id)` 同步渲染；智能体/话题行在 `pointerover` / `focusin` 时预取目标消息，避免 `.chat-loading` 闪一下。
 - 流式生成或话题加载期间禁用智能体切换、话题切换和新建话题；删除当前话题后回到该智能体最近的话题或新草稿。智能体删除后，其条目仍出现在左列并标为「已删除」，中列只显示历史话题，不能发送或新建；保留的智能体快照只含名称/emoji/底色，不复制上传的头像 data URL，避免 index 被多份大头像撑大。
 - 打开/返回对话页时，`chat.js` 的 `mounted()` 负责把聊天区滚到最新一条；视图工厂执行时元素尚未插入文档，`scrollHeight` 为 0，只在那里调用 `scrollToBottom()` 会导致每次打开都停在顶部。话题消息是异步读取的，加载完成后再滚到底部；切换智能体或话题时已挂载，`renderMessages()` 会直接滚到底部。
 - 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
@@ -216,6 +225,8 @@ const [agents, settings, threads] = await Promise.all([
 - `currentThreadId`：当前场次在 `history` 中的 id；`starting`、`historyViewing`、`historyThread` 等用于保存和只读回放。
 
 面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。
+
+所有页面共用同一个 `.page` 的 `page-in` 动画，不要给双人剧场另加位移/缩放或延迟动画。合并面板时不要给 `.duet-layout` 加 `overflow: hidden` 来裁剪整个布局的圆角；旧版是两个各自带圆角的独立面板，整块圆角裁剪会新增首帧合成层。现在外层 `.duet-layout.panel` 只保留圆角/边框/阴影，左右两列分别用 `border-radius` 处理左上/左下和右上/右下圆角。
 
 历史场次与回放：
 
@@ -279,7 +290,7 @@ const [agents, settings, threads] = await Promise.all([
 | 文件 | 内容 |
 | --- | --- |
 | `agents.json` | Agent 数组 |
-| `settings.json` | `{ baseUrl, model }` |
+| `settings.json` | `{ baseUrl, model, theme }`，`theme` 为 `system` / `light` / `dark`，缺省按 `system` |
 | `secrets.json` | `{ apiKey: { scheme, value } }` |
 | `history/index.json` | `{ version: 1, threads: [...] }`，话题/场次的轻量索引（标题、预览、消息数、时间、快照显示信息等） |
 | `history/threads/<threadId>.json` | 单个单人话题或双人场次的完整消息和场次配置 |
@@ -303,12 +314,14 @@ const [agents, settings, threads] = await Promise.all([
 - `init(threads)`：启动时接收主进程返回的历史索引；不预加载所有消息；
 - `list()`：返回深拷贝的索引；
 - `getThread(id)`：按需调用 `window.echo.history.get(id)`，返回深拷贝的消息数组并缓存；
+- `peekThread(id)`：已缓存的同步快照，未缓存返回 `null`，用于切换时避免先渲染加载占位；
 - `saveThread(id, payload)`：先把消息快照写入内存缓存，再按话题 id 串行调用 `window.echo.history.save(id, payload)`；同一话题的旧写入不会覆盖新快照；
 - `renameThread(id, title)` / `removeThread(id)`：调用主进程并更新本地缓存/索引；
+- `autoTitleThread(id)`：调用 `window.echo.history.autoTitle(id)`，成功后只在话题仍存在时更新索引，不占用按 id 串行的消息写入队列；
 - `refresh()`：等待写入队列清空后重新读取索引；
 - `whenIdle(id?)`：等待待写入完成，测试和“历史场次”列表使用。
 
-不要把聊天消息放进 `localStorage`，也不要恢复 80 条上限。`localStorage` 只保存 `lastAgentId` / `lastThread.<agentId>` 这类导航标记和空话题草稿哨兵。
+不要把聊天消息放进 `localStorage`，也不要恢复 80 条上限。`localStorage` 只保存 `lastAgentId` / `lastThread.<agentId>` 这类导航标记、空话题草稿哨兵，以及外观偏好的启动镜像 `echo.theme`。
 
 ### 4.4 API Key
 
@@ -332,9 +345,11 @@ const [agents, settings, threads] = await Promise.all([
 | 读取一条消息 | `echo:history:get` | invoke(id) → `{ thread, messages }` |
 | 新建/更新话题或场次 | `echo:history:save` | invoke(id, payload) → ThreadIndex |
 | 重命名话题 | `echo:history:rename` | invoke(id, title) → ThreadIndex |
+| 自动总结话题标题 | `echo:history:auto-title` | invoke(id) → ThreadIndex；失败或无需更新时返回当前索引 |
 | 删除话题/场次 | `echo:history:delete` | invoke(id) → boolean |
-| 读设置 | `echo:settings:get` | invoke → SettingsView |
-| 保存设置 | `echo:settings:save` | invoke(input) → SettingsView |
+| 读设置 | `echo:settings:get` | invoke → SettingsView（含 `theme`） |
+| 保存设置 | `echo:settings:save` | invoke(input) → SettingsView；未传 `theme` 时保留原值 |
+| 切换外观 | `echo:settings:theme` | invoke(theme) → SettingsView；同步设置 `nativeTheme.themeSource` |
 | 测试连接 | `echo:settings:test` | invoke({ apiKey?, baseUrl? }) → `{ok:true, latencyMs, modelCount}` 或 `{ok:false,error}` |
 | 开始 AI 请求 | `echo:ai:start` | invoke(request) → `{ accepted, error? }`，结果走事件 |
 | 中止 AI 请求 | `echo:ai:abort` | invoke(requestId) → boolean |
@@ -347,13 +362,15 @@ const [agents, settings, threads] = await Promise.all([
 ```js
 window.echo = {
   agents: { list, save, remove, exportFile, importFile },
-  history: { list, get, save, rename, remove },
-  settings: { get, save, test },
+  history: { list, get, save, rename, autoTitle, remove },
+  settings: { get, save, theme, test },
   ai: { start(payload, handlers) -> requestId, abort(requestId) },
   app: { openDataDir },
   dialog: { confirm(message) }
 }
 ```
+
+`window.EchoTheme` 是独立的渲染层外观入口，不是 preload API：`apply(theme)`、`get()`、`resolved()`。它在 `styles.css` 之前加载，负责设置 `<html data-theme>`；`settings.theme(setting)` 只负责持久化和主进程 `nativeTheme`，渲染层还需要调用 `EchoTheme.apply`（设置页和 boot 已接入）。
 
 ### 5.1 AI 请求生命周期
 
@@ -388,7 +405,16 @@ window.echo = {
   - 记录 `finish_reason`，每次 delta 调用 `onDelta`；
   - 解析异常抛出 `ApiError`，释放 reader。
 
-**当前只有两个 DeepSeek 使用点**：设置页的 `/models` 测试，以及 `chat.js` / `duet.js` 发起的 `/chat/completions` 会话。`agents.js` 不调用 DeepSeek。
+**当前有三个 DeepSeek 使用点**：设置页的 `/models` 测试；`chat.js` / `duet.js` 发起的 `/chat/completions` 会话；以及新单人话题首轮回复后的标题总结。`agents.js` 不调用 DeepSeek。
+
+标题总结（`main/ipc.js::handleHistoryAutoTitle`）由 `echo:history:auto-title` 触发，不经过渲染层 `ai.start` / 活动请求表：
+
+- 只处理 `kind: 'single'`，且当前标题仍等于首条用户消息回退标题（`store.singleThreadFallbackTitle`）的话题；至少已有一条 user 和一条 assistant 消息；
+- 使用当前配置的 `apiKey`、`baseUrl`、`model`，直接调用 `deepseek.streamChatCompletion`；reasoner 仍由该 helper 省略 `temperature`；
+- system 提示含固定标记 `Echo 的话题标题生成器`；user 提示只含第一条 user 消息和第一条 assistant 回复，各截断到 1,500 字符，不发送身份与角色、语料或其余历史；
+- `maxTokens: 128`、`temperature: 0.4`，主进程用 30 秒 `AbortController` 超时；
+- 解析首个非空行，清理标签/编号/引号/Markdown/句末标点，拒绝空标题、重复回退标题或近乎照抄首条消息的标题；失败、超时、空输出都静默保留回退标题；
+- 成功后调用 `store.autoTitleThread(id, title)`，只更新索引中的 `title`；不得修改消息、preview、messageCount、updatedAt；标题已不是回退标题（用户重命名过）或话题已删除时不得覆盖。新话题只在首条回复完成后触发一次；旧话题、迁移话题和已有话题不触发。
 
 API 地址规范化（`main/api-url.js`）：
 
@@ -456,6 +482,7 @@ API 地址规范化（`main/api-url.js`）：
 - 所有权限请求拒绝；新窗口 / webview 阻止；应用是单页，所有 `will-navigate` 顶层导航一律阻止（`file://` 页面的 origin 都是 `"null"`，不能靠 origin 比较来拦截外部导航）。
 - `SettingsView` 不返回 Key；不要在日志、错误里写 Key。
 - 用户语料会发送到 DeepSeek；UI 与 README 已告知；不要移除提示。
+- 新单人话题的标题总结会把首条用户消息和首条助手回复（各截断约 1,500 字）发送到同一个 DeepSeek 端点；设置页隐私卡、README 与 PRIVACY.md 均已披露，不要移除该说明。
 - 导出 JSON 前会确认，提示文件包含隐私；保留或加强。
 - 不要引入带网络请求的第三方依赖、CDN、远程字体。
 
@@ -499,7 +526,11 @@ API 地址规范化（`main/api-url.js`）：
 - 双人剧场舞台只镜像 B：`.spotlight--b .spotlight__tag` 固定在右上，A 的角标仍在左上，中间计时器不动；头像和文字保持正向可读，不要用 `transform: scaleX(-1)` 翻转整张人物卡。
 - 导演台的 A/B 交换按钮使用 `.swap-row` 放在两个选择框之间；「智能体 B」标签在按钮同排左侧，按钮水平居中，并与两个选择框的垂直中点对齐（B 标签不能继续占在按钮和 B 选择框之间）。
 - 按钮圆角统一使用 `--radius-button`（当前为 14px）；不要把个别按钮写死成 8px / 9px / 999px / 50% 等不同值。颜色圆点 `.swatch` 是有意保留的圆形，不算普通按钮。
+- 底部悬浮提示 `.toast` 也使用 `--radius-button`，不要恢复 999px 胶囊；`.toast--success` 使用 `--toast-success-bg`（来自 `sage-fill`），`.toast--error` 使用 `--toast-error-bg`，浅色/深色各有一组 `--toast-*` 变量。
 - 设置页 `.settings-layout` 两列使用 `align-items: stretch`，右列 `.settings-side > .panel:last-child` 设 `flex: 1`，使左右卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
+- 主题使用 `<html data-theme="light|dark">`，而不是 `@media (prefers-color-scheme: dark)` 直接控制颜色。`js/theme.js` 在 `<head>` 根据 localStorage 的 `echo.theme` 与 `prefers-color-scheme` 预设，`app.js::boot` 用 `settings.theme` 同步；设置页切换时调用 `window.EchoTheme.apply`。`nativeTheme.themeSource` 只负责主进程原生主题与窗口背景，不要依赖它驱动渲染层 CSS（实测当前 Electron 的 renderer matchMedia 不会随它变化）。
+- 深色变量与覆盖写在 `:root[data-theme="dark"]` 下，使用 CSS nesting；浅色变量在 `:root`。浅色模式主背景用 `--ambient-*`（暖色低白），全局 `.app-shell` 承载横跨侧栏与内容区的连续径向光；不要把光影只放回 `.sidebar::before/after`。浅色模式侧栏是暖色半透明底、深色文字，深色模式侧栏保持深色；深色用户自己的消息气泡必须使用 `--user-bubble-bg`，不要复用 `--ink`。
+- 选中的智能体/话题行 hover 必须保留选中底色（`--selected-bg`/`--selected-border`）；已经存在按话题缓存与 `peekThread`/预取逻辑，避免切换时 `.chat-loading` 闪一下。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -515,9 +546,10 @@ API 地址规范化（`main/api-url.js`）：
 
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
 - 设置保存、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
+- 外观与界面：默认 `theme: 'system'` 且 `nativeTheme.themeSource === 'system'`；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角和 sage 绿；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；合并后的双人面板没有整块 `overflow:hidden` 圆角裁剪；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
-- 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
-- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；
+- 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；首条助手回复后发起标题总结请求（首轮首条消息、`max_tokens` 128、不照抄首条消息；reasoner 也不发送 `temperature`），标题写入历史索引且旧话题/已有话题不重复触发；选中的智能体/话题行 hover 保持底色不变白；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，历史场次弹窗纵向铺满可用高度；页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；
 - 旧版 `chats.json` 首次启动迁移为单人话题（标题/消息/快照正确，原文件保留）；异常退出遗留的 `running` 双人场次在重启时标记为 `interrupted`，已有对白保留；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
@@ -528,9 +560,9 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（Electron 43.10.1，约 88 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录、`window.Echo` / `window.echo.history` 与四个导航入口正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,059 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
 
-Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（约 127.4 MiB / 133.6 MB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,633,846 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
 
 仍未验证：
 

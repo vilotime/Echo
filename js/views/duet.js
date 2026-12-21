@@ -92,7 +92,7 @@
       '      </div>' +
       '      <div class="swap-row">' +
       '        <label class="field-label" for="duet-b">智能体 B</label>' +
-      '        <button class="swap-btn" type="button" id="duet-swap" title="交换 A / B" aria-label="交换两位智能体">' +
+      '        <button class="swap-btn" type="button" id="duet-swap" aria-label="交换两位智能体">' +
       Echo.icon('swap', 16) +
       '        </button>' +
       '      </div>' +
@@ -609,7 +609,7 @@
         '</button>' +
         '<button class="icon-btn history-item__delete" type="button" data-history-delete="' +
         Echo.escapeHtml(thread.id) +
-        '" title="删除场次" aria-label="删除场次">' +
+        '" aria-label="删除场次">' +
         Echo.icon('trash', 15) +
         '</button>' +
         '</div>'

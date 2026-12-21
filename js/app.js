@@ -217,6 +217,7 @@
       ])
       state.agents = Array.isArray(agents) ? agents : []
       state.settings = settings
+      if (window.EchoTheme) window.EchoTheme.apply(settings.theme)
       Echo.historyStore.init(threads)
       state.page = 'chat'
       state.view = null

@@ -1,9 +1,10 @@
 'use strict'
 
-const { app, BrowserWindow, session } = require('electron')
+const { app, BrowserWindow, nativeTheme, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerIpcHandlers } = require('./main/ipc')
+const store = require('./main/store')
 
 // 界面与安装产品名改为 Echo智能体，但内部应用名保持不变，
 // 这样已有 userData（%APPDATA%\echo-agents）和数据目录不会被切换到新路径。
@@ -99,6 +100,22 @@ try {
 
 let mainWindow = null
 
+const WINDOW_BACKGROUND = {
+  light: '#EBE4D8',
+  dark: '#14110E'
+}
+
+function effectiveWindowBackground() {
+  return nativeTheme.shouldUseDarkColors
+    ? WINDOW_BACKGROUND.dark
+    : WINDOW_BACKGROUND.light
+}
+
+function syncWindowBackground() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setBackgroundColor(effectiveWindowBackground())
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -107,7 +124,7 @@ function createWindow() {
     minHeight: 680,
     show: false,
     title: 'Echo智能体',
-    backgroundColor: '#F3EFE6',
+    backgroundColor: effectiveWindowBackground(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -133,8 +150,17 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'index.html'))
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   app.setAppUserModelId('com.echo.agents')
+
+  // 在创建窗口前恢复外观设置，避免启动时先闪一下默认主题。
+  try {
+    const storedSettings = await store.getStoredSettings()
+    nativeTheme.themeSource = storedSettings.theme
+  } catch {
+    nativeTheme.themeSource = 'system'
+  }
+  nativeTheme.on('updated', syncWindowBackground)
 
   // 本应用不需要任何系统权限；所有文件读写都由主进程完成。
   session.defaultSession.setPermissionCheckHandler(() => false)

@@ -286,7 +286,32 @@ function buildThreadData() {
     }
   ]
 
-  return { singleThreads }
+  const titles = {
+    'store-thread-lin-1': '改稿与第一版',
+    'store-thread-lin-2': '第一版最好吗',
+    'store-thread-lin-3': '便利店的关东煮',
+    'store-thread-lin-4': '周末改稿',
+    'store-thread-ye-1': '凌晨四点的灵感',
+    'store-thread-ye-2': '新歌的副歌',
+    'store-thread-ye-3': '鼓点不能太乖',
+    'store-thread-man-1': '雨天画树',
+    'store-thread-man-2': '猫打翻颜料',
+    'store-thread-zhou-1': '生活拆成 bug 单',
+    'store-thread-lu-1': '天空为什么蓝',
+    'store-thread-lu-2': '相信外星人吗',
+    'store-thread-chen-1': '走得太慢',
+    'store-thread-mian-1': '凌晨失眠',
+    'store-thread-qin-1': '修东西的意义',
+    'store-thread-tao-1': '不太甜的蛋糕',
+    'store-thread-qiao-1': '冷场怎么办'
+  }
+
+  return {
+    singleThreads: singleThreads.map((thread) => ({
+      ...thread,
+      title: titles[thread.id] || '未命名话题'
+    }))
+  }
 }
 
 function createSceneServer() {
@@ -474,7 +499,8 @@ async function main() {
       await window.echo.settings.save({
         baseUrl,
         model: 'deepseek-chat',
-        apiKey: key
+        apiKey: key,
+        theme: 'light'
       })
     }, { baseUrl, key: SCENE_KEY })
 
@@ -503,6 +529,9 @@ async function main() {
           agentId: ids[thread.agent],
           messages: thread.messages
         })
+        if (thread.title) {
+          await window.echo.history.rename(thread.id, thread.title)
+        }
       }
     }, { ids: agentIds, threads: singleThreads })
 

@@ -164,7 +164,7 @@
       '      </div>' +
       '      <span class="count-pill" id="chat-topic-count"></span>' +
       '    </div>' +
-      '    <button class="btn btn-primary btn-block new-topic-btn" id="chat-new-topic" type="button" aria-label="新话题" title="新话题">' +
+      '    <button class="btn btn-primary btn-block new-topic-btn" id="chat-new-topic" type="button" aria-label="新话题">' +
       Echo.icon('plus', 15) +
       '<span>新话题</span></button>' +
       '    <div class="topic-list" id="chat-topic-list"></div>' +
@@ -178,7 +178,7 @@
       '      <form class="composer-form" id="chat-form">' +
       '        <div class="composer-box">' +
       '          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="和 TA 说点什么…"></textarea>' +
-      '          <button class="send-button" id="chat-send" type="submit" aria-label="发送" title="发送">' +
+      '          <button class="send-button" id="chat-send" type="submit" aria-label="发送">' +
       Echo.icon('send', 20) +
       '          </button>' +
       '        </div>' +
@@ -341,14 +341,14 @@
             '<span class="topic-pick__actions">' +
             '<button class="icon-btn topic-action" type="button" data-topic-action="rename" data-topic-id="' +
             Echo.escapeHtml(thread.id) +
-            '" title="重命名话题" aria-label="重命名话题"' +
+            '" aria-label="重命名话题"' +
             (actionsDisabled ? ' disabled' : '') +
             '>' +
             Echo.icon('edit', 14) +
             '</button>' +
             '<button class="icon-btn topic-action" type="button" data-topic-action="delete" data-topic-id="' +
             Echo.escapeHtml(thread.id) +
-            '" title="删除话题" aria-label="删除话题"' +
+            '" aria-label="删除话题"' +
             (actionsDisabled ? ' disabled' : '') +
             '>' +
             Echo.icon('trash', 14) +
@@ -559,7 +559,6 @@
       sendButton.disabled = isStreaming ? stopping : !canSend
       sendButton.classList.toggle('is-stop', isStreaming)
       sendButton.setAttribute('aria-label', isStreaming ? '停止生成' : '发送')
-      sendButton.title = isStreaming ? '停止生成' : '发送'
       sendButton.innerHTML = Echo.icon(isStreaming ? 'stopSolid' : 'send', 20)
     }
 
@@ -591,7 +590,6 @@
       const topicTarget = deleted
         ? '当前智能体已删除，不能新建话题'
         : '为当前智能体新建话题'
-      newTopicButton.title = topicTarget
       newTopicButton.setAttribute('aria-label', topicTarget)
       topicList.querySelectorAll('[data-topic-action]').forEach((button) => {
         button.disabled = locked
@@ -758,12 +756,36 @@
       return promise
     }
 
+    function requestAutoTitle(threadId, savePromise) {
+      Promise.resolve(savePromise)
+        .then(() => Echo.historyStore.autoTitleThread(threadId))
+        .then((thread) => {
+          if (destroyed || !thread) return
+          refreshThreads()
+          // 只刷新会显示标题的区域，避免标题到达时把聊天区强行滚到底部。
+          renderTopicList()
+          renderHead()
+          syncControls()
+        })
+        .catch(() => undefined)
+    }
+
     function loadThread(threadId) {
+      const cached = Echo.historyStore.peekThread(threadId)
       selectedThreadId = threadId
-      selectedMessages = []
-      loadingThreadId = threadId
       chatError = ''
       const token = ++loadToken
+      if (cached) {
+        selectedMessages = cached
+        loadingThreadId = ''
+        renderAll()
+        scrollToBottom()
+        if (!isDeletedAgent() && ctx.settings.hasApiKey) focusInputSoon()
+        return
+      }
+
+      selectedMessages = []
+      loadingThreadId = threadId
       renderAll()
 
       Echo.historyStore
@@ -821,6 +843,23 @@
       markNewTopic(selectedId)
       renderAll()
       focusInputSoon()
+    }
+
+    function prefetchAgentThread(agentId) {
+      if (destroyed || streaming || loadingThreadId || agentId === selectedId) {
+        return
+      }
+      const threadId = pickThreadForAgent(agentId)
+      if (!threadId || Echo.historyStore.peekThread(threadId)) return
+      Echo.historyStore.getThread(threadId).catch(() => undefined)
+    }
+
+    function prefetchTopicThread(threadId) {
+      if (destroyed || streaming || loadingThreadId || threadId === selectedThreadId) {
+        return
+      }
+      if (Echo.historyStore.peekThread(threadId)) return
+      Echo.historyStore.getThread(threadId).catch(() => undefined)
     }
 
     function switchAgent(agentId) {
@@ -914,6 +953,7 @@
       const agent = selectedAgent()
       if (!agent) return
 
+      const isNewTopic = !selectedThreadId
       if (!selectedThreadId) {
         selectedThreadId = Echo.createId('thr')
         rememberThread(selectedId, selectedThreadId)
@@ -938,7 +978,9 @@
         agentId: agent.id,
         threadId,
         text: '',
-        stopping: false
+        stopping: false,
+        autoTitle: isNewTopic,
+        autoTitleScheduled: false
       }
       streaming = local
       renderAll()
@@ -970,7 +1012,15 @@
                   content: reply,
                   createdAt: new Date().toISOString()
                 })
-                persistCurrentThread(agent.id, threadId, selectedMessages.slice())
+                const saved = persistCurrentThread(
+                  agent.id,
+                  threadId,
+                  selectedMessages.slice()
+                )
+                if (local.autoTitle && !local.autoTitleScheduled) {
+                  local.autoTitleScheduled = true
+                  requestAutoTitle(threadId, saved)
+                }
               } else {
                 chatError = 'TA 这次没有说出话来，再试一次？'
               }
@@ -987,7 +1037,15 @@
                   content: partial,
                   createdAt: new Date().toISOString()
                 })
-                persistCurrentThread(agent.id, threadId, selectedMessages.slice())
+                const saved = persistCurrentThread(
+                  agent.id,
+                  threadId,
+                  selectedMessages.slice()
+                )
+                if (local.autoTitle && !local.autoTitleScheduled) {
+                  local.autoTitleScheduled = true
+                  requestAutoTitle(threadId, saved)
+                }
               }
               if (error.code === 'ABORTED') {
                 // 用户主动停止：保留已经生成的部分，不报错。
@@ -1026,6 +1084,40 @@
       const button = event.target.closest('[data-agent-id]')
       if (!button) return
       switchAgent(button.getAttribute('data-agent-id'))
+    })
+
+    let hoveredAgentId = ''
+    agentList.addEventListener('pointerover', (event) => {
+      const button = event.target.closest('[data-agent-id]')
+      if (!button) return
+      const agentId = button.getAttribute('data-agent-id')
+      if (agentId === hoveredAgentId) return
+      hoveredAgentId = agentId
+      prefetchAgentThread(agentId)
+    })
+    agentList.addEventListener('pointerleave', () => {
+      hoveredAgentId = ''
+    })
+    agentList.addEventListener('focusin', (event) => {
+      const button = event.target.closest('[data-agent-id]')
+      if (button) prefetchAgentThread(button.getAttribute('data-agent-id'))
+    })
+
+    let hoveredTopicId = ''
+    topicList.addEventListener('pointerover', (event) => {
+      const button = event.target.closest('[data-topic-open]')
+      if (!button) return
+      const threadId = button.getAttribute('data-topic-open')
+      if (threadId === hoveredTopicId) return
+      hoveredTopicId = threadId
+      prefetchTopicThread(threadId)
+    })
+    topicList.addEventListener('pointerleave', () => {
+      hoveredTopicId = ''
+    })
+    topicList.addEventListener('focusin', (event) => {
+      const button = event.target.closest('[data-topic-open]')
+      if (button) prefetchTopicThread(button.getAttribute('data-topic-open'))
     })
 
     topicList.addEventListener('click', (event) => {

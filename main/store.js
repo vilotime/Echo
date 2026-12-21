@@ -32,6 +32,11 @@ const DUET_FINISH_REASONS = new Set([
   'error',
   'interrupted'
 ])
+const THEME_VALUES = new Set(['system', 'light', 'dark'])
+
+function normalizeTheme(value) {
+  return THEME_VALUES.has(value) ? value : 'system'
+}
 
 /* ------------------------------------------------------------------ */
 /* 基础文件工具                                                        */
@@ -787,6 +792,42 @@ async function renameThread(id, title) {
   })
 }
 
+/**
+ * 用模型总结的标题替换首条消息回退标题。
+ * 如果用户已经手动改名、话题类型不是单人，或话题在调用期间被删除，则不覆盖。
+ */
+async function autoTitleThread(id, title) {
+  validateThreadId(id)
+  const nextTitle = clipInlineText(title, AUTO_TITLE_CHARS)
+  await ensureHistory()
+  return serialize(async () => {
+    const threads = await readHistoryIndex()
+    const entry = threads.find((thread) => thread.id === id)
+    if (!entry || entry.kind !== 'single') return entry || null
+    const document = await readJsonFile(historyThreadPath(id), null)
+    if (
+      !isRecord(document) ||
+      document.kind !== 'single' ||
+      !Array.isArray(document.messages)
+    ) {
+      return entry
+    }
+    const messages = normalizeThreadMessages('single', document.messages)
+    if (
+      entry.title !== singleThreadTitle(messages) ||
+      messages.length < 2 ||
+      !messages.some((message) => message.role === 'assistant') ||
+      !nextTitle ||
+      nextTitle === entry.title
+    ) {
+      return entry
+    }
+    entry.title = nextTitle
+    await writeHistoryIndex(threads)
+    return entry
+  })
+}
+
 async function deleteThread(id) {
   validateThreadId(id)
   await ensureHistory()
@@ -887,7 +928,7 @@ async function importAgentText(text) {
 
 function normalizeStoredSettings(value) {
   if (!isRecord(value)) {
-    return { baseUrl: DEFAULT_BASE_URL, model: DEFAULT_MODEL }
+    return { baseUrl: DEFAULT_BASE_URL, model: DEFAULT_MODEL, theme: 'system' }
   }
 
   let baseUrl = DEFAULT_BASE_URL
@@ -902,7 +943,7 @@ function normalizeStoredSettings(value) {
   } catch {
     model = DEFAULT_MODEL
   }
-  return { baseUrl, model }
+  return { baseUrl, model, theme: normalizeTheme(value.theme) }
 }
 
 async function readStoredSettings() {
@@ -983,6 +1024,7 @@ function viewOf(stored, secrets) {
   return {
     baseUrl: stored.baseUrl,
     model: stored.model,
+    theme: normalizeTheme(stored.theme),
     hasApiKey: Boolean(secrets.apiKey),
     apiKeyStorage: keyStorageOf(secrets),
     dataDir: dataDir(),
@@ -1002,9 +1044,14 @@ async function saveSettings(input) {
   if (!isRecord(input)) throw new Error('设置数据格式无效。')
 
   return serialize(async () => {
+    const existing = await readStoredSettings()
     const stored = {
       baseUrl: normalizeApiBaseUrl(input.baseUrl),
-      model: normalizeModelName(input.model)
+      model: normalizeModelName(input.model),
+      theme:
+        input.theme !== undefined
+          ? normalizeTheme(input.theme)
+          : existing.theme
     }
     const secrets = await readSecrets()
     let secretsChanged = false
@@ -1030,6 +1077,16 @@ async function saveSettings(input) {
   })
 }
 
+async function saveTheme(theme) {
+  if (!THEME_VALUES.has(theme)) throw new Error('外观模式无效。')
+  return serialize(async () => {
+    const stored = await readStoredSettings()
+    stored.theme = theme
+    await writeJsonFile(settingsPath(), stored)
+    return theme
+  })
+}
+
 module.exports = {
   MAX_AGENT_FILE_BYTES,
   listAgents,
@@ -1039,11 +1096,14 @@ module.exports = {
   getThread,
   saveThread,
   renameThread,
+  autoTitleThread,
+  singleThreadFallbackTitle: singleThreadTitle,
   deleteThread,
   exportAgentDocument,
   importAgentText,
   getApiKey,
   getStoredSettings,
   getSettingsView,
-  saveSettings
+  saveSettings,
+  saveTheme
 }

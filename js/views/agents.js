@@ -135,7 +135,7 @@
             id +
             '" aria-label="删除智能体 ' +
             name +
-            '" title="删除">' +
+            '">' +
             Echo.icon('trash', 16) +
             '</button>' +
             '</div>' +
@@ -316,7 +316,7 @@
         '      <div class="editor-avatar__controls">' +
         '        <span class="field-label">头像与底色</span>' +
         '        <div class="emoji-row" id="editor-emojis">' +
-        '<button class="emoji-option" type="button" data-emoji="" title="使用名字首字" aria-label="使用名字首字"><span class="emoji-option__text">首字</span></button>' +
+        '<button class="emoji-option" type="button" data-emoji="" aria-label="使用名字首字"><span class="emoji-option__text">首字</span></button>' +
         emojiChoices
           .map(
             (emoji) =>

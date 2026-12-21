@@ -150,6 +150,9 @@ async function main() {
         loadingHidden: document.getElementById('app-loading').hidden,
         navCount: document.querySelectorAll('.nav-item').length,
         apiPill: document.getElementById('api-pill-text').textContent,
+        titleAttrs: document.querySelectorAll('[title]').length,
+        themePreference: window.EchoTheme && window.EchoTheme.get(),
+        dataTheme: document.documentElement.dataset.theme,
         csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]').content
       }))
       assert.equal(info.title, 'Echo智能体 · 单人对话')
@@ -163,13 +166,47 @@ async function main() {
       assert.equal(info.loadingHidden, true)
       assert.equal(info.navCount, 4)
       assert.match(info.apiPill, /等待配置 API Key/)
+      assert.equal(info.titleAttrs, 0, '界面不应再使用原生 title 悬浮提示')
+      assert.equal(info.themePreference, 'system')
+      assert.ok(['light', 'dark'].includes(info.dataTheme))
       assert.match(info.csp, /default-src 'self'/)
+      assert.equal(
+        await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+        'system',
+        '默认外观应跟随系统'
+      )
       const confirmed = await page.evaluate(() => window.Echo.confirm('确认框标题测试'))
       assert.equal(confirmed, true)
       const confirmCalls = await app.evaluate(() => globalThis.__echoConfirmCalls || [])
       assert.equal(confirmCalls.at(-1).title, 'Echo-hint')
       assert.match(confirmCalls.at(-1).message, /确认框标题测试/)
       await page.screenshot({ path: path.join(shotsDir, '01-boot.png') })
+    })
+
+    await step('页面切换：首次进入双人剧场有 page-in 过渡', async () => {
+      await page.click('[data-nav="duet"]')
+      await page.waitForSelector('.page--duet')
+      if (
+        !(await page.evaluate(
+          () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ))
+      ) {
+        await page.waitForFunction(
+          () => {
+            const page = document.querySelector('.page--duet')
+            return (
+              page &&
+              page
+                .getAnimations()
+                .some((animation) => animation.animationName === 'page-in')
+            )
+          },
+          null,
+          { timeout: 2000 }
+        )
+      }
+      await page.click('[data-nav="chat"]')
+      await page.waitForSelector('.page--chat')
     })
 
     await step('设置页：保存 API 设置并测试连接', async () => {
@@ -228,6 +265,7 @@ async function main() {
       const settingsFile = readJson(path.join(dataDir, 'settings.json'))
       assert.equal(settingsFile.baseUrl, baseUrl)
       assert.equal(settingsFile.model, 'deepseek-chat')
+      assert.equal(settingsFile.theme, 'system')
       const secretsText = await fsp.readFile(path.join(dataDir, 'secrets.json'), 'utf8')
       assert.equal(secretsText.includes(TEST_KEY), false, 'API Key 不应以明文写入 secrets.json')
       const badge = await page.textContent('#settings-key-badge')
@@ -247,6 +285,138 @@ async function main() {
         document.getElementById('settings-feedback').textContent.includes('401')
       )
       await page.fill('#settings-api-key', '')
+
+      const appearance = await page.evaluate(() => ({
+        labels: Array.from(document.querySelectorAll('[data-theme-option]')).map(
+          (button) => button.textContent.trim()
+        ),
+        active: (
+          document.querySelector('[data-theme-option][aria-checked="true"]') || {
+            dataset: {}
+          }
+        ).dataset.themeOption,
+        preference: window.EchoTheme.get(),
+        dataTheme: document.documentElement.dataset.theme
+      }))
+      assert.deepEqual(appearance.labels, ['跟随系统', '浅色', '深色'])
+      assert.equal(appearance.active, 'system')
+      assert.equal(appearance.preference, 'system')
+      assert.ok(['light', 'dark'].includes(appearance.dataTheme))
+
+      await page.click('[data-theme-option="dark"]')
+      await page.waitForFunction(
+        () =>
+          window.EchoTheme.get() === 'dark' &&
+          document.documentElement.dataset.theme === 'dark'
+      )
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-theme-option="dark"]')
+            .getAttribute('aria-checked') === 'true'
+      )
+      assert.equal(
+        await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+        'dark'
+      )
+      assert.equal(readJson(path.join(dataDir, 'settings.json')).theme, 'dark')
+      const darkBackground = await page.evaluate(
+        () => getComputedStyle(document.body).backgroundColor
+      )
+      const darkRgb = darkBackground.match(/\d+/g).map(Number)
+      assert.ok(
+        darkRgb[0] + darkRgb[1] + darkRgb[2] < 150,
+        '深色主题的实际背景应确实变暗'
+      )
+      const darkSidebarText = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.sidebar')).color
+      )
+      assert.ok(
+        darkSidebarText.match(/\d+/g).map(Number).reduce((a, b) => a + b, 0) > 500,
+        '深色模式的侧栏应使用浅色文字'
+      )
+      await page.evaluate(() => window.Echo.toast('深色成功提示', 'success'))
+      const darkToast = await page
+        .locator('.toast--success')
+        .last()
+        .evaluate((node) => ({
+          radius: getComputedStyle(node).borderTopLeftRadius,
+          background: getComputedStyle(node).backgroundColor
+        }))
+      assert.equal(darkToast.radius, '14px', '底部提示应使用统一的按钮圆角')
+      assert.equal(darkToast.background, 'rgb(61, 106, 92)')
+      await page.evaluate(() =>
+        document.querySelectorAll('.toast').forEach((node) => node.remove())
+      )
+
+      await page.click('[data-theme-option="light"]')
+      await page.waitForFunction(
+        () =>
+          window.EchoTheme.get() === 'light' &&
+          document.documentElement.dataset.theme === 'light'
+      )
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-theme-option="light"]')
+            .getAttribute('aria-checked') === 'true'
+      )
+      assert.equal(
+        await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+        'light'
+      )
+      const lightBackground = await page.evaluate(
+        () => getComputedStyle(document.body).backgroundColor
+      )
+      const lightRgb = lightBackground.match(/\d+/g).map(Number)
+      assert.ok(
+        lightRgb[0] + lightRgb[1] + lightRgb[2] > 600,
+        '浅色主题应保持明亮'
+      )
+      assert.notEqual(lightBackground, 'rgb(255, 255, 255)', '浅色背景不应是刺眼的纯白')
+      const lightSidebarText = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.sidebar')).color
+      )
+      assert.ok(
+        lightSidebarText.match(/\d+/g).map(Number).reduce((a, b) => a + b, 0) < 300,
+        '浅色模式的侧栏应改为暖色浅底和深色文字'
+      )
+      await page.evaluate(() => window.Echo.toast('浅色成功提示', 'success'))
+      const lightToast = await page
+        .locator('.toast--success')
+        .last()
+        .evaluate((node) => ({
+          radius: getComputedStyle(node).borderTopLeftRadius,
+          background: getComputedStyle(node).backgroundColor
+        }))
+      assert.equal(lightToast.radius, '14px')
+      assert.equal(lightToast.background, 'rgb(66, 107, 94)')
+      await page.evaluate(() =>
+        document.querySelectorAll('.toast').forEach((node) => node.remove())
+      )
+
+      await page.click('[data-theme-option="system"]')
+      await page.waitForFunction(
+        () =>
+          window.EchoTheme.get() === 'system' &&
+          document
+            .querySelector('[data-theme-option="system"]')
+            .getAttribute('aria-checked') === 'true'
+      )
+      assert.equal(
+        await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+        'system'
+      )
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await page.waitForFunction(
+        () => document.documentElement.dataset.theme === 'dark'
+      )
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.waitForFunction(
+        () => document.documentElement.dataset.theme === 'light'
+      )
+      await page.emulateMedia({ colorScheme: null })
+
       await page.screenshot({ path: path.join(shotsDir, '02-settings.png') })
     })
 
@@ -452,15 +622,36 @@ async function main() {
         (item) => item.messageCount >= 2
       )
       assert.ok(thread)
-      assert.equal(thread.title, '你好，测试一下')
+      await waitFor(
+        () => {
+          const current = singleThreadsFor(agentId).find(
+            (item) => item.id === thread.id
+          )
+          return Boolean(current && current.title === '初次见面')
+        },
+        '自动总结标题写入历史'
+      )
+      const titledThread = singleThreadsFor(agentId).find(
+        (item) => item.id === thread.id
+      )
+      assert.equal(titledThread.title, '初次见面')
+      assert.notEqual(titledThread.title, '你好，测试一下', '标题不应照搬第一条消息')
       const document = readThreadDocument(thread.id)
       assert.equal(document.messages.length, 2)
       assert.equal(document.messages[0].role, 'user')
       assert.equal(document.messages[1].role, 'assistant')
       assert.equal(document.messages[0].content, '你好，测试一下')
+      await page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('.topic-pick__title')).some(
+            (node) => node.textContent === '初次见面'
+          ),
+        null,
+        { timeout: 5000 }
+      )
       assert.ok(
-        await page.locator('.topic-pick__main', { hasText: '你好，测试一下' }).count(),
-        '新话题应出现在左侧话题列表'
+        await page.locator('.topic-pick__main', { hasText: '初次见面' }).count(),
+        '新话题的总结标题应出现在左侧话题列表'
       )
 
       const state = await (await fetch(baseUrl + '/__state')).json()
@@ -470,6 +661,44 @@ async function main() {
       assert.equal(lastRequest.temperature, 1)
       assert.equal(lastRequest.messages[0].role, 'system')
       assert.ok(lastRequest.messages[0].content.includes('test-key') === false)
+      const titleRequests = state.requests.filter((item) => item.mode === 'title')
+      assert.equal(titleRequests.length, 1)
+      assert.equal(titleRequests[0].max_tokens, 128)
+      assert.match(titleRequests[0].messages[0].content, /Echo 的话题标题生成器/)
+      assert.match(titleRequests[0].messages[1].content, /你好，测试一下/)
+      assert.match(titleRequests[0].messages[1].content, /这是第\d+条测试回复/)
+
+      const readBackground = (locator) =>
+        locator.evaluate((node) => getComputedStyle(node).backgroundColor)
+      const activeAgent = page.locator('.agent-pick.is-active').first()
+      const activeAgentBackground = await readBackground(activeAgent)
+      await activeAgent.hover()
+      await page.waitForTimeout(250)
+      assert.equal(
+        await readBackground(activeAgent),
+        activeAgentBackground,
+        '选中的智能体悬浮后不应变成白色'
+      )
+      assert.notEqual(activeAgentBackground, 'rgb(255, 255, 255)')
+
+      const activeTopic = page
+        .locator('.topic-pick.is-active:not(.topic-pick--draft)')
+        .first()
+      const activeTopicBackground = await readBackground(activeTopic)
+      await activeTopic.hover()
+      await page.waitForTimeout(250)
+      assert.equal(
+        await readBackground(activeTopic),
+        activeTopicBackground,
+        '选中的话题悬浮后不应改变选中底色'
+      )
+      assert.notEqual(activeTopicBackground, 'rgb(255, 255, 255)')
+      assert.equal(
+        await page.locator('[title]').count(),
+        0,
+        '动态生成的发送、新话题和话题操作按钮也不能设置 title 悬浮提示'
+      )
+      await page.mouse.move(1200, 40)
       await page.screenshot({ path: path.join(shotsDir, '04-chat.png') })
     })
 
@@ -518,13 +747,19 @@ async function main() {
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       await waitFor(() => {
         const thread = singleThreadsFor(agentId).find(
-          (item) => item.title === '你好，测试一下'
+          (item) => item.title === '初次见面'
         )
         if (!thread) return false
         const document = readThreadDocument(thread.id)
         const last = document.messages[document.messages.length - 1]
         return Boolean(last && last.content === partial)
       }, '部分回复保存到历史话题')
+      const state = await (await fetch(baseUrl + '/__state')).json()
+      assert.equal(
+        state.requests.filter((item) => item.mode === 'title').length,
+        1,
+        '已有话题继续发消息时不应重复生成标题'
+      )
       await control(mock, 'normal')
     })
 
@@ -557,7 +792,7 @@ async function main() {
     await step('单人对话：新话题保留旧话题并可切换', async () => {
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       const oldThread = singleThreadsFor(agentId).find(
-        (thread) => thread.title === '你好，测试一下'
+        (thread) => thread.title === '初次见面'
       )
       assert.ok(oldThread)
       const oldCount = readThreadDocument(oldThread.id).messages.length
@@ -596,16 +831,25 @@ async function main() {
         },
         '第二段话题的回复写入历史'
       )
+      await waitFor(
+        () => {
+          const candidate = singleThreadsFor(agentId).find(
+            (thread) => thread.id !== oldThread.id
+          )
+          return Boolean(candidate && candidate.title === '继续聊第二段')
+        },
+        '第二个新话题的总结标题写入历史'
+      )
       const newThread = singleThreadsFor(agentId).find(
         (thread) => thread.id !== oldThread.id
       )
       assert.ok(newThread)
-      assert.equal(newThread.title, '第二段话题')
+      assert.equal(newThread.title, '继续聊第二段')
       assert.equal(readThreadDocument(newThread.id).messages.length, 2)
       await page.waitForFunction(
         () =>
           Array.from(document.querySelectorAll('.topic-pick__title')).some(
-            (node) => node.textContent === '第二段话题'
+            (node) => node.textContent === '继续聊第二段'
           ),
         null,
         { timeout: 3000 }
@@ -615,7 +859,7 @@ async function main() {
       assert.equal(oldDocument.messages[0].content, '你好，测试一下')
 
       await page
-        .locator('.topic-pick__main', { hasText: '你好，测试一下' })
+        .locator('.topic-pick__main', { hasText: '初次见面' })
         .click()
       await page.waitForFunction(
         (title) => {
@@ -639,10 +883,10 @@ async function main() {
     await step('单人对话：重命名与删除话题', async () => {
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       const oldThreadId = singleThreadsFor(agentId).find(
-        (thread) => thread.title === '你好，测试一下'
+        (thread) => thread.title === '初次见面'
       ).id
 
-      const row = page.locator('.topic-pick', { hasText: '第二段话题' }).first()
+      const row = page.locator('.topic-pick', { hasText: '继续聊第二段' }).first()
       await row.hover()
       await row.locator('[data-topic-action="rename"]').click()
       await page.waitForSelector('input[data-topic-rename]')
@@ -717,6 +961,7 @@ async function main() {
           layoutPanel: layout.classList.contains('panel'),
           innerPanels: layout.querySelectorAll(':scope > .panel').length,
           columnGap: getComputedStyle(layout).columnGap,
+          layoutOverflow: getComputedStyle(layout).overflow,
           consoleRight: consoleBox.right,
           theaterLeft: theaterBox.left,
           radii: Array.from(document.querySelectorAll('button')).map((button) =>
@@ -727,6 +972,11 @@ async function main() {
       assert.equal(duetShell.layoutPanel, true, '导演台和舞台应共用一个面板')
       assert.equal(duetShell.innerPanels, 0, '导演台和舞台不应再各自是 panel')
       assert.equal(duetShell.columnGap, '0px')
+      assert.equal(
+        duetShell.layoutOverflow,
+        'visible',
+        '合并布局不应使用整块 overflow:hidden 裁剪，避免影响首帧合成'
+      )
       assert.ok(duetShell.theaterLeft >= duetShell.consoleRight - 1)
       for (const radius of duetShell.radii) {
         assert.equal(radius, '14px', '双人剧场的按钮也应由统一变量控制圆角')
@@ -841,6 +1091,24 @@ async function main() {
 
       await page.click('#duet-history-open')
       await page.waitForSelector('.history-modal')
+      await page.waitForTimeout(350)
+      const historyModalSize = await page.evaluate(() => {
+        const modal = document.querySelector('.history-modal')
+        const rect = modal.getBoundingClientRect()
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
+          innerHeight: window.innerHeight
+        }
+      })
+      assert.ok(
+        historyModalSize.height >= historyModalSize.innerHeight - 70,
+        '历史场次悬浮框应纵向铺满可用高度'
+      )
+      assert.ok(historyModalSize.top <= 35)
+      assert.ok(historyModalSize.bottom >= historyModalSize.innerHeight - 35)
+      assert.equal(await page.locator('[title]').count(), 0)
       assert.ok(await page.locator('.history-item').count() >= 1)
       await page.locator('.history-item__main').first().click()
       await page.waitForSelector('.history-modal', { state: 'detached' })

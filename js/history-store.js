@@ -87,6 +87,12 @@
     return run
   }
 
+  /** 已读过的消息直接同步返回，切换话题时可以先渲染，不必闪一下加载占位。 */
+  function peekThread(id) {
+    if (typeof id !== 'string' || !messageCache.has(id)) return null
+    return cloneMessages(messageCache.get(id))
+  }
+
   async function getThread(id) {
     if (typeof id !== 'string' || !id) throw new Error('话题 id 无效。')
     if (messageCache.has(id)) return cloneMessages(messageCache.get(id))
@@ -135,6 +141,13 @@
     })
   }
 
+  async function autoTitleThread(id) {
+    const saved = await window.echo.history.autoTitle(id)
+    // 自动标题可能在后台请求期间被用户删除，不能把已删除的话题重新塞回列表。
+    if (saved && threads.some((thread) => thread.id === id)) upsert(saved)
+    return saved
+  }
+
   function removeThread(id) {
     return enqueue(id, async () => {
       const removed = await window.echo.history.remove(id)
@@ -157,8 +170,10 @@
     init,
     list,
     getThread,
+    peekThread,
     saveThread,
     renameThread,
+    autoTitleThread,
     removeThread,
     refresh,
     whenIdle

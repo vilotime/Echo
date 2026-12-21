@@ -16,9 +16,11 @@ const CHANNELS = {
   historyGet: 'echo:history:get',
   historySave: 'echo:history:save',
   historyRename: 'echo:history:rename',
+  historyAutoTitle: 'echo:history:auto-title',
   historyDelete: 'echo:history:delete',
   settingsGet: 'echo:settings:get',
   settingsSave: 'echo:settings:save',
+  settingsTheme: 'echo:settings:theme',
   settingsTest: 'echo:settings:test',
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
@@ -112,11 +114,13 @@ const api = {
     get: (id) => ipcRenderer.invoke(CHANNELS.historyGet, id),
     save: (id, payload) => ipcRenderer.invoke(CHANNELS.historySave, id, payload),
     rename: (id, title) => ipcRenderer.invoke(CHANNELS.historyRename, id, title),
+    autoTitle: (id) => ipcRenderer.invoke(CHANNELS.historyAutoTitle, id),
     remove: (id) => ipcRenderer.invoke(CHANNELS.historyDelete, id)
   },
   settings: {
     get: () => ipcRenderer.invoke(CHANNELS.settingsGet),
     save: (input) => ipcRenderer.invoke(CHANNELS.settingsSave, input),
+    theme: (theme) => ipcRenderer.invoke(CHANNELS.settingsTheme, theme),
     test: (input) => ipcRenderer.invoke(CHANNELS.settingsTest, input)
   },
   ai: {

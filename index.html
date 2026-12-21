@@ -7,8 +7,8 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
     <title>Echo智能体</title>
+    <script src="./js/theme.js"></script>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -22,26 +22,26 @@
         </button>
 
         <nav class="nav" aria-label="主导航">
-          <button class="nav-item" type="button" data-nav="chat" title="单人对话">
+          <button class="nav-item" type="button" data-nav="chat">
             <span class="nav-icon" data-icon="chat"></span>
             <span class="nav-label">单人对话</span>
           </button>
-          <button class="nav-item" type="button" data-nav="duet" title="双人剧场">
+          <button class="nav-item" type="button" data-nav="duet">
             <span class="nav-icon" data-icon="duet"></span>
             <span class="nav-label">双人剧场</span>
           </button>
-          <button class="nav-item" type="button" data-nav="agents" title="智能体库">
+          <button class="nav-item" type="button" data-nav="agents">
             <span class="nav-icon" data-icon="agents"></span>
             <span class="nav-label">智能体库</span>
           </button>
-          <button class="nav-item" type="button" data-nav="settings" title="设置">
+          <button class="nav-item" type="button" data-nav="settings">
             <span class="nav-icon" data-icon="settings"></span>
             <span class="nav-label">设置</span>
           </button>
         </nav>
 
         <div class="sidebar-foot">
-          <button class="api-pill" id="api-pill" type="button" title="打开 API 设置">
+          <button class="api-pill" id="api-pill" type="button">
             <span class="api-dot" aria-hidden="true"></span>
             <span id="api-pill-text">正在检查 API…</span>
           </button>

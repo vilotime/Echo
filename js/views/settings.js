@@ -9,12 +9,19 @@
     { value: 'deepseek-reasoner', label: 'deepseek-reasoner' }
   ]
 
+  const THEME_OPTIONS = [
+    { value: 'system', label: '跟随系统', icon: 'monitor' },
+    { value: 'light', label: '浅色', icon: 'sun' },
+    { value: 'dark', label: '深色', icon: 'moon' }
+  ]
+
   Echo.views.settings = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--settings'
 
     let current = ctx.settings
     let busy = false
+    let themeBusy = false
 
     const encryptionText = function (settings) {
       if (!settings.hasApiKey) {
@@ -36,6 +43,29 @@
       '    <p class="page-desc">配置 DeepSeek API 连接。Key 只交给主进程保存和使用，界面脚本拿不到它。</p>' +
       '  </div>' +
       '</header>' +
+      '<section class="panel appearance-panel" id="appearance-panel" aria-labelledby="appearance-title">' +
+      '  <div class="appearance-copy">' +
+      '    <p class="eyebrow">APPEARANCE</p>' +
+      '    <h2 id="appearance-title">外观</h2>' +
+      '    <p class="hint">默认跟随系统；选择浅色或深色后会立即应用。</p>' +
+      '  </div>' +
+      '  <div class="theme-options" role="radiogroup" aria-label="外观模式">' +
+      THEME_OPTIONS.map(
+        (option) =>
+          '<button class="theme-option' +
+          (option.value === (current.theme || 'system') ? ' is-active' : '') +
+          '" type="button" role="radio" aria-checked="' +
+          (option.value === (current.theme || 'system')) +
+          '" data-theme-option="' +
+          option.value +
+          '">' +
+          Echo.icon(option.icon, 16) +
+          '<span>' +
+          option.label +
+          '</span></button>'
+      ).join('') +
+      '  </div>' +
+      '</section>' +
       '<div class="settings-layout">' +
       '  <form class="panel settings-panel" id="settings-form" novalidate>' +
       '    <div class="settings-panel__head">' +
@@ -50,7 +80,7 @@
       '      <span class="field-label">API Key</span>' +
       '      <span class="secret-input">' +
       '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">' +
-      '        <button class="icon-btn" type="button" id="settings-toggle-key" aria-label="显示 API Key" title="显示 / 隐藏">' +
+      '        <button class="icon-btn" type="button" id="settings-toggle-key" aria-label="显示 API Key">' +
       Echo.icon('eye', 18) +
       '        </button>' +
       '      </span>' +
@@ -97,12 +127,16 @@
       '<span>对话时，身份与角色设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
       '        </li>' +
       '        <li>' +
+      Echo.icon('sparkles', 16) +
+      '<span>新单人话题在首轮回复后，会把第一条用户消息和第一条助手回复再发送一次给 DeepSeek，用于总结话题标题；生成失败时保留第一条消息作为标题。</span>' +
+      '        </li>' +
+      '        <li>' +
       Echo.icon('chat', 16) +
       '<span>单人话题和双人场次保存在本机 history 目录，每个记录单独一个文件，消息条数不设上限。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('shield', 16) +
-      '<span>应用没有遥测、广告或额外网络请求。除了 DeepSeek API，界面不能连接其他网络。</span>' +
+      '<span>应用没有遥测、广告或除 DeepSeek API 外的网络请求；界面不能连接其他网络。</span>' +
       '        </li>' +
       '      </ul>' +
       '    </section>' +
@@ -139,7 +173,10 @@
       keyStatus: element.querySelector('#settings-key-status'),
       version: element.querySelector('#settings-version'),
       dataDir: element.querySelector('#settings-data-dir'),
-      openDir: element.querySelector('#settings-open-dir')
+      openDir: element.querySelector('#settings-open-dir'),
+      themeOptions: Array.from(
+        element.querySelectorAll('[data-theme-option]')
+      )
     }
 
     function setFeedback(message, kind) {
@@ -179,9 +216,44 @@
       refs.model.value = current.model || MODEL_OPTIONS[0].value
     }
 
+    function renderThemeOptions() {
+      const activeTheme = current.theme || 'system'
+      refs.themeOptions.forEach((button) => {
+        const active =
+          button.getAttribute('data-theme-option') === activeTheme
+        button.classList.toggle('is-active', active)
+        button.setAttribute('aria-checked', active ? 'true' : 'false')
+        button.disabled = themeBusy
+      })
+    }
+
+    async function chooseTheme(theme) {
+      if (
+        themeBusy ||
+        theme === (current.theme || 'system') ||
+        !THEME_OPTIONS.some((option) => option.value === theme)
+      ) {
+        return
+      }
+      themeBusy = true
+      renderThemeOptions()
+      try {
+        const view = await window.echo.settings.theme(theme)
+        if (window.EchoTheme) window.EchoTheme.apply(view.theme)
+        current = view
+        ctx.setSettings(view)
+      } catch (error) {
+        setFeedback('外观设置保存失败：' + Echo.errorMessage(error), 'error')
+      } finally {
+        themeBusy = false
+        renderThemeOptions()
+      }
+    }
+
     function renderStatus() {
       refs.baseUrl.value = current.baseUrl
       renderModelOptions()
+      renderThemeOptions()
       refs.version.textContent = current.version
       refs.dataDir.textContent = current.dataDir
 
@@ -322,6 +394,11 @@
     refs.form.addEventListener('submit', saveSettings)
     refs.test.addEventListener('click', () => void testConnection())
     refs.clear.addEventListener('click', () => void clearApiKey())
+    refs.themeOptions.forEach((button) => {
+      button.addEventListener('click', () => {
+        void chooseTheme(button.getAttribute('data-theme-option'))
+      })
+    })
 
     refs.toggleKey.addEventListener('click', () => {
       const visible = refs.apiKey.type === 'text'
