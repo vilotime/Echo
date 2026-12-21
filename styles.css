@@ -2578,7 +2578,7 @@ select option:checked {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
   gap: 18px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .settings-panel {
@@ -2720,6 +2720,12 @@ select option:checked {
   gap: 18px;
 }
 
+/* 左列内容比右列矮时由本机数据卡片补足；左列更高时整列被拉伸，
+   保证左右两列卡片的底部始终落在同一条线上。 */
+.settings-side > .panel:last-child {
+  flex: 1;
+}
+
 .info-panel,
 .data-panel {
   padding: 22px;
@@ -2850,7 +2856,7 @@ select option:checked {
   .settings-side {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    align-items: stretch;
   }
 }
 

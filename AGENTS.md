@@ -16,6 +16,7 @@
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
+9. 设置页左右两列的卡片底部必须对齐；窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -498,6 +499,7 @@ API 地址规范化（`main/api-url.js`）：
 - 双人剧场舞台只镜像 B：`.spotlight--b .spotlight__tag` 固定在右上，A 的角标仍在左上，中间计时器不动；头像和文字保持正向可读，不要用 `transform: scaleX(-1)` 翻转整张人物卡。
 - 导演台的 A/B 交换按钮使用 `.swap-row` 放在两个选择框之间；「智能体 B」标签在按钮同排左侧，按钮水平居中，并与两个选择框的垂直中点对齐（B 标签不能继续占在按钮和 B 选择框之间）。
 - 按钮圆角统一使用 `--radius-button`（当前为 14px）；不要把个别按钮写死成 8px / 9px / 999px / 50% 等不同值。颜色圆点 `.swatch` 是有意保留的圆形，不算普通按钮。
+- 设置页 `.settings-layout` 两列使用 `align-items: stretch`，右列 `.settings-side > .panel:last-child` 设 `flex: 1`，使左右卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -512,7 +514,7 @@ API 地址规范化（`main/api-url.js`）：
 `npm run test:e2e` 已覆盖并通过：
 
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
-- 设置保存、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
+- 设置保存、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
 - 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
 - 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；

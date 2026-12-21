@@ -177,6 +177,12 @@ async function main() {
       await page.waitForSelector('#settings-form')
       const initial = await page.evaluate(() => ({
         dataDir: document.getElementById('settings-data-dir').textContent,
+        settingsPanelBottom: document
+          .getElementById('settings-form')
+          .getBoundingClientRect().bottom,
+        dataPanelBottom: document
+          .querySelector('.data-panel')
+          .getBoundingClientRect().bottom,
         baseUrl: document.getElementById('settings-base-url').value,
         model: document.getElementById('settings-model').value,
         modelTag: document.getElementById('settings-model').tagName,
@@ -203,6 +209,10 @@ async function main() {
       assert.deepEqual(initial.modelOptions, ['deepseek-chat', 'deepseek-reasoner'])
       assert.equal(initial.hasDatalist, false, '模型不应再是可自由输入的输入框')
       assert.equal(initial.keyBadge, '待配置')
+      assert.ok(
+        Math.abs(initial.settingsPanelBottom - initial.dataPanelBottom) <= 1,
+        '设置页左右两列的卡片底部应对齐'
+      )
       assert.ok(initial.version)
 
       await page.fill('#settings-base-url', baseUrl)
