@@ -19,6 +19,19 @@ const AGENT_FORMAT_VERSION = 1
 const AVATAR_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
 const DEFAULT_AVATAR_COLOR = '#C8553D'
+const HISTORY_VERSION = 1
+const THREAD_ID_RE = /^[A-Za-z0-9_-]{8,100}$/
+const MAX_THREAD_TITLE_CHARS = 60
+const AUTO_TITLE_CHARS = 32
+const MAX_THREAD_PREVIEW_CHARS = 80
+const DUET_STATUSES = new Set(['running', 'done', 'interrupted'])
+const DUET_FINISH_REASONS = new Set([
+  'time',
+  'user',
+  'limit',
+  'error',
+  'interrupted'
+])
 
 /* ------------------------------------------------------------------ */
 /* 基础文件工具                                                        */
@@ -42,6 +55,22 @@ function secretsPath() {
 
 function chatsPath() {
   return path.join(dataDir(), 'chats.json')
+}
+
+function historyDir() {
+  return path.join(dataDir(), 'history')
+}
+
+function historyIndexPath() {
+  return path.join(historyDir(), 'index.json')
+}
+
+function historyThreadsDir() {
+  return path.join(historyDir(), 'threads')
+}
+
+function historyThreadPath(id) {
+  return path.join(historyThreadsDir(), `${id}.json`)
 }
 
 function isRecord(value) {
@@ -69,7 +98,7 @@ async function readJsonFile(filePath, fallback) {
 }
 
 async function writeJsonFile(filePath, value) {
-  await fs.mkdir(dataDir(), { recursive: true })
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
   try {
     await fs.writeFile(tempPath, JSON.stringify(value, null, 2), {
@@ -259,25 +288,57 @@ async function deleteAgent(id) {
     const next = agents.filter((agent) => agent.id !== id)
     if (next.length === agents.length) return false
     await writeJsonFile(agentsPath(), next)
-
-    // 删除智能体时一并删除它的真人对话记录。
-    const chats = await getAllChats()
-    if (Object.prototype.hasOwnProperty.call(chats, id)) {
-      delete chats[id]
-      await writeJsonFile(chatsPath(), chats)
-    }
+    // 历史话题/场次默认保留，使用快照显示；用户可在历史列表中单独删除。
     return true
   })
 }
 
 /* ------------------------------------------------------------------ */
-/* 单人对话记录（不限制条数，落盘到 userData/chats.json）              */
+/* 历史话题 / 场次：index + 每话题一个文件                             */
 /* ------------------------------------------------------------------ */
+
+function cleanInlineText(value) {
+  return asText(value).replace(/\s+/g, ' ').trim()
+}
+
+function clipInlineText(value, max) {
+  const text = cleanInlineText(value)
+  if (!text) return ''
+  return text.length > max ? text.slice(0, max - 1) + '…' : text
+}
+
+function safeTimestamp(value, fallback) {
+  if (typeof value === 'string' && value) {
+    const time = Date.parse(value)
+    if (Number.isFinite(time)) return new Date(time).toISOString()
+  }
+  return fallback
+}
+
+function snapshotOfAgent(agent, fallbackId) {
+  const id = agent && agent.id ? agent.id : fallbackId
+  const color =
+    agent && HEX_COLOR_RE.test(asText(agent.avatarColor))
+      ? agent.avatarColor
+      : DEFAULT_AVATAR_COLOR
+  return {
+    id,
+    name: (agent && agent.name ? String(agent.name) : '已删除的智能体').slice(0, 80),
+    avatarEmoji: agent ? asText(agent.avatarEmoji).slice(0, 16) : '',
+    avatarColor: color
+  }
+}
+
+function normalizeAgentSnapshot(value, fallbackId) {
+  if (!isRecord(value)) return snapshotOfAgent(null, fallbackId)
+  return snapshotOfAgent(value, fallbackId)
+}
 
 function normalizeChatMessage(value) {
   if (!isRecord(value)) return null
   if (value.role !== 'user' && value.role !== 'assistant') return null
   if (typeof value.content !== 'string' || !value.content.trim()) return null
+  const now = new Date().toISOString()
   return {
     id:
       typeof value.id === 'string' && value.id.trim()
@@ -285,45 +346,458 @@ function normalizeChatMessage(value) {
         : randomUUID(),
     role: value.role,
     content: value.content,
-    createdAt:
-      typeof value.createdAt === 'string' && value.createdAt
-        ? value.createdAt
-        : new Date().toISOString()
+    createdAt: safeTimestamp(value.createdAt, now)
   }
 }
 
-async function getAllChats() {
+function normalizeDuetMessage(value) {
+  if (!isRecord(value)) return null
+  const agentId = asText(value.agentId).trim()
+  if (!agentId) return null
+  if (typeof value.content !== 'string' || !value.content.trim()) return null
+  const now = new Date().toISOString()
+  return {
+    id:
+      typeof value.id === 'string' && value.id.trim()
+        ? value.id
+        : randomUUID(),
+    agentId,
+    content: value.content,
+    createdAt: safeTimestamp(value.createdAt, now)
+  }
+}
+
+function normalizeThreadMessages(kind, messages, allowedAgentIds) {
+  if (!Array.isArray(messages)) throw new Error('话题消息格式无效。')
+  const allowed = new Set(allowedAgentIds || [])
+  return messages.map((item) => {
+    const message =
+      kind === 'duet' ? normalizeDuetMessage(item) : normalizeChatMessage(item)
+    if (!message) throw new Error('话题记录里包含无效的消息。')
+    if (kind === 'duet' && allowed.size && !allowed.has(message.agentId)) {
+      throw new Error('对白中有不属于这场对谈的智能体。')
+    }
+    return message
+  })
+}
+
+function singleThreadTitle(messages) {
+  const first =
+    messages.find((message) => message.role === 'user') || messages[0]
+  return clipInlineText(first && first.content, AUTO_TITLE_CHARS) || '新话题'
+}
+
+function duetThreadTitle(agents, scenario) {
+  const scene = clipInlineText(scenario, AUTO_TITLE_CHARS)
+  if (scene) return scene
+  const names = agents
+    .map((agent) => cleanInlineText(agent.name))
+    .filter(Boolean)
+  return clipInlineText(names.join(' × '), AUTO_TITLE_CHARS) || '双人场次'
+}
+
+function threadPreview(messages) {
+  const last = messages[messages.length - 1]
+  return clipInlineText(last && last.content, MAX_THREAD_PREVIEW_CHARS)
+}
+
+function singleThreadEntry(id, agent, messages, now) {
+  return {
+    id,
+    kind: 'single',
+    title: singleThreadTitle(messages),
+    agentId: agent.id,
+    agent,
+    preview: threadPreview(messages),
+    messageCount: messages.length,
+    createdAt: messages[0] ? messages[0].createdAt : now,
+    updatedAt: messages[messages.length - 1]
+      ? messages[messages.length - 1].createdAt
+      : now
+  }
+}
+
+function duetThreadEntry(id, agents, options, messages, now) {
+  return {
+    id,
+    kind: 'duet',
+    title: duetThreadTitle(agents, options.scenario),
+    agents,
+    scenario: options.scenario,
+    durationMinutes: options.durationMinutes,
+    intervalSeconds: options.intervalSeconds,
+    status: options.status,
+    finishReason: options.finishReason || null,
+    endedAt: options.endedAt || null,
+    error: options.error || '',
+    preview: threadPreview(messages),
+    messageCount: messages.length,
+    createdAt: now,
+    updatedAt: now
+  }
+}
+
+function normalizeThreadEntry(value, now) {
+  if (!isRecord(value)) return null
+  const id = asText(value.id).trim()
+  if (!THREAD_ID_RE.test(id)) return null
+  const kind = value.kind
+  if (kind !== 'single' && kind !== 'duet') return null
+
+  const base = {
+    id,
+    kind,
+    title:
+      clipInlineText(value.title, MAX_THREAD_TITLE_CHARS) ||
+      (kind === 'single' ? '新话题' : '双人场次'),
+    preview: clipInlineText(value.preview, MAX_THREAD_PREVIEW_CHARS),
+    messageCount:
+      Number.isInteger(value.messageCount) && value.messageCount >= 0
+        ? value.messageCount
+        : 0,
+    createdAt: safeTimestamp(value.createdAt, now),
+    updatedAt: safeTimestamp(value.updatedAt, now)
+  }
+
+  if (kind === 'single') {
+    const agentId = asText(value.agentId).trim()
+    if (!agentId) return null
+    return {
+      ...base,
+      agentId,
+      agent: normalizeAgentSnapshot(value.agent, agentId)
+    }
+  }
+
+  const agents = []
+  if (Array.isArray(value.agents)) {
+    for (const item of value.agents) {
+      const snapshot = normalizeAgentSnapshot(
+        item,
+        asText(item && item.id).trim()
+      )
+      if (snapshot.id) agents.push(snapshot)
+    }
+  }
+  return {
+    ...base,
+    agents,
+    scenario: asText(value.scenario).slice(0, 200),
+    durationMinutes: Number.isInteger(value.durationMinutes)
+      ? value.durationMinutes
+      : 5,
+    intervalSeconds: Number.isInteger(value.intervalSeconds)
+      ? value.intervalSeconds
+      : 5,
+    status: DUET_STATUSES.has(value.status) ? value.status : 'done',
+    finishReason: DUET_FINISH_REASONS.has(value.finishReason)
+      ? value.finishReason
+      : null,
+    endedAt:
+      typeof value.endedAt === 'string' && value.endedAt
+        ? safeTimestamp(value.endedAt, now)
+        : null,
+    error: asText(value.error).slice(0, 1000)
+  }
+}
+
+async function readHistoryIndex(now = new Date().toISOString()) {
+  const raw = await readJsonFile(historyIndexPath(), null)
+  if (!isRecord(raw) || !Array.isArray(raw.threads)) return []
+  const threads = []
+  for (const item of raw.threads) {
+    const entry = normalizeThreadEntry(item, now)
+    if (entry) threads.push(entry)
+  }
+  return threads
+}
+
+async function writeHistoryIndex(threads) {
+  await writeJsonFile(historyIndexPath(), {
+    version: HISTORY_VERSION,
+    threads
+  })
+}
+
+async function writeThreadFile(id, kind, messages) {
+  await writeJsonFile(historyThreadPath(id), {
+    version: HISTORY_VERSION,
+    kind,
+    messages
+  })
+}
+
+async function readLegacyChats() {
   const raw = await readJsonFile(chatsPath(), {})
   if (!isRecord(raw)) return {}
   const result = {}
   for (const [agentId, messages] of Object.entries(raw)) {
     if (!agentId || !Array.isArray(messages)) continue
-    result[agentId] = messages.map(normalizeChatMessage).filter(Boolean)
+    result[agentId] = messages
+      .map(normalizeChatMessage)
+      .filter(Boolean)
   }
   return result
 }
 
-/**
- * 保存某个智能体的完整单人对话。
- * 不截断条数，避免用户的历史记录被应用层丢失。
- */
-async function saveAgentChats(agentId, messages) {
-  if (typeof agentId !== 'string' || !agentId.trim()) {
-    throw new Error('缺少对白所属的智能体 id。')
-  }
-  if (!Array.isArray(messages)) {
-    throw new Error('对话记录格式无效。')
+async function initializeHistory() {
+  const now = new Date().toISOString()
+  const legacy = await readLegacyChats()
+  const agents = await listAgents()
+  const agentById = new Map(agents.map((agent) => [agent.id, agent]))
+  const threads = []
+
+  for (const [agentId, messages] of Object.entries(legacy)) {
+    if (!messages.length) continue
+    const id = 'thr-' + randomUUID()
+    const agent = snapshotOfAgent(agentById.get(agentId), agentId)
+    const entry = singleThreadEntry(id, agent, messages, now)
+    await writeThreadFile(id, 'single', messages)
+    threads.push(entry)
   }
 
-  const normalized = messages.map(normalizeChatMessage)
-  if (normalized.some((message) => !message)) {
-    throw new Error('对话记录里包含无效的消息。')
+  await writeHistoryIndex(threads)
+}
+
+let historyInitPromise = null
+
+function ensureHistory() {
+  if (!historyInitPromise) {
+    historyInitPromise = (async () => {
+      let exists = true
+      try {
+        await fs.access(historyIndexPath())
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT') throw error
+        exists = false
+      }
+      if (!exists) await serialize(initializeHistory)
+    })().catch((error) => {
+      historyInitPromise = null
+      throw error
+    })
   }
+  return historyInitPromise
+}
+
+let historyRecoveryPromise = null
+
+function recoverInterruptedDuetThreads() {
+  if (!historyRecoveryPromise) {
+    historyRecoveryPromise = serialize(async () => {
+      const now = new Date().toISOString()
+      const threads = await readHistoryIndex(now)
+      let changed = false
+      for (const thread of threads) {
+        if (thread.kind === 'duet' && thread.status === 'running') {
+          thread.status = 'done'
+          thread.finishReason = 'interrupted'
+          thread.endedAt = now
+          changed = true
+        }
+      }
+      if (changed) await writeHistoryIndex(threads)
+    }).catch((error) => {
+      historyRecoveryPromise = null
+      throw error
+    })
+  }
+  return historyRecoveryPromise
+}
+
+/**
+ * 启动时第一次调用会把旧的 chats.json 迁移成话题记录，并把上次异常退出时
+ * 仍标记为 running 的双人场次收尾为「已中断」。之后只读 index。
+ */
+async function listThreads() {
+  await ensureHistory()
+  await recoverInterruptedDuetThreads()
+  const threads = await readHistoryIndex()
+  return threads.sort((left, right) => {
+    const leftTime = Date.parse(left.updatedAt) || 0
+    const rightTime = Date.parse(right.updatedAt) || 0
+    return rightTime - leftTime
+  })
+}
+
+async function findThreadEntry(id) {
+  const threads = await readHistoryIndex()
+  return threads.find((thread) => thread.id === id) || null
+}
+
+async function getThread(id) {
+  if (!THREAD_ID_RE.test(asText(id))) throw new Error('话题 id 无效。')
+  await ensureHistory()
+  const thread = await findThreadEntry(id)
+  if (!thread) throw new Error('话题不存在，可能已被删除。')
+  const document = await readJsonFile(historyThreadPath(id), null)
+  if (
+    !isRecord(document) ||
+    document.kind !== thread.kind ||
+    !Array.isArray(document.messages)
+  ) {
+    throw new Error('话题记录文件缺失或损坏。')
+  }
+  const messages = normalizeThreadMessages(thread.kind, document.messages)
+  return { thread, messages }
+}
+
+function validateThreadId(id) {
+  if (!THREAD_ID_RE.test(asText(id))) throw new Error('话题 id 无效。')
+}
+
+async function resolveAgentSnapshots(agentIds) {
+  const agents = await listAgents()
+  const byId = new Map(agents.map((agent) => [agent.id, agent]))
+  return agentIds.map((agentId) => snapshotOfAgent(byId.get(agentId), agentId))
+}
+
+/**
+ * 新建或更新一个话题/场次。调用方在第一次保存时使用渲染层生成的 id。
+ * 对已有记录，传入 messages 与需要更新的场次状态即可。
+ */
+async function saveThread(id, payload) {
+  validateThreadId(id)
+  if (!isRecord(payload)) throw new Error('话题数据格式无效。')
+
+  await ensureHistory()
 
   return serialize(async () => {
-    const chats = await getAllChats()
-    chats[agentId] = normalized
-    await writeJsonFile(chatsPath(), chats)
+    const now = new Date().toISOString()
+    const threads = await readHistoryIndex(now)
+    const index = threads.findIndex((thread) => thread.id === id)
+    const existing = index >= 0 ? threads[index] : null
+    let entry
+    let messages
+
+    if (!existing) {
+      const kind = payload.kind
+      if (kind !== 'single' && kind !== 'duet') {
+        throw new Error('话题类型无效。')
+      }
+
+      if (kind === 'single') {
+        const agentId = asText(payload.agentId).trim()
+        if (!agentId) throw new Error('缺少话题所属的智能体 id。')
+        messages = normalizeThreadMessages('single', payload.messages)
+        if (!messages.length) throw new Error('话题中还没有消息。')
+        const [agent] = await resolveAgentSnapshots([agentId])
+        entry = singleThreadEntry(id, agent, messages, now)
+      } else {
+        const agentIds = Array.isArray(payload.agentIds)
+          ? payload.agentIds.map((item) => asText(item).trim()).filter(Boolean)
+          : []
+        if (agentIds.length !== 2 || agentIds[0] === agentIds[1]) {
+          throw new Error('双人场次需要两个不同的智能体。')
+        }
+        messages = normalizeThreadMessages('duet', payload.messages, agentIds)
+        const agents = await resolveAgentSnapshots(agentIds)
+        const durationMinutes = Number(payload.durationMinutes)
+        const intervalSeconds = Number(payload.intervalSeconds)
+        if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 60) {
+          throw new Error('对谈时长需要是 1–60 之间的整数分钟。')
+        }
+        if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 120) {
+          throw new Error('发言间隔需要是 1–120 之间的整数秒。')
+        }
+        const status = DUET_STATUSES.has(payload.status)
+          ? payload.status
+          : 'running'
+        entry = duetThreadEntry(
+          id,
+          agents,
+          {
+            scenario: boundedText(payload.scenario, '话题 / 场景', 200),
+            durationMinutes,
+            intervalSeconds,
+            status
+          },
+          messages,
+          now
+        )
+      }
+    } else {
+      if (payload.kind && payload.kind !== existing.kind) {
+        throw new Error('话题类型不能修改。')
+      }
+      messages = normalizeThreadMessages(
+        existing.kind,
+        payload.messages,
+        existing.kind === 'duet'
+          ? existing.agents.map((agent) => agent.id)
+          : undefined
+      )
+      entry = {
+        ...existing,
+        preview: threadPreview(messages),
+        messageCount: messages.length,
+        updatedAt: messages.length
+          ? messages[messages.length - 1].createdAt
+          : existing.updatedAt
+      }
+
+      if (existing.kind === 'duet') {
+        if (payload.status !== undefined) {
+          if (!DUET_STATUSES.has(payload.status)) {
+            throw new Error('场次状态无效。')
+          }
+          entry.status = payload.status
+        }
+        if (payload.finishReason !== undefined) {
+          if (
+            payload.finishReason !== null &&
+            !DUET_FINISH_REASONS.has(payload.finishReason)
+          ) {
+            throw new Error('场次结束原因无效。')
+          }
+          entry.finishReason = payload.finishReason
+        }
+        if (payload.endedAt !== undefined) {
+          entry.endedAt = payload.endedAt
+            ? safeTimestamp(payload.endedAt, now)
+            : null
+        }
+        if (payload.error !== undefined) {
+          entry.error = asText(payload.error).slice(0, 1000)
+        }
+        if (payload.status === 'done' && !entry.endedAt) entry.endedAt = now
+        if (!messages.length && entry.endedAt) entry.updatedAt = entry.endedAt
+      }
+    }
+
+    await writeThreadFile(id, entry.kind, messages)
+    if (index >= 0) threads[index] = entry
+    else threads.push(entry)
+    await writeHistoryIndex(threads)
+    return entry
+  })
+}
+
+async function renameThread(id, title) {
+  validateThreadId(id)
+  const nextTitle = boundedText(title, '话题标题', MAX_THREAD_TITLE_CHARS, true)
+  await ensureHistory()
+  return serialize(async () => {
+    const threads = await readHistoryIndex()
+    const entry = threads.find((thread) => thread.id === id)
+    if (!entry) throw new Error('话题不存在，可能已被删除。')
+    entry.title = nextTitle
+    await writeHistoryIndex(threads)
+    return entry
+  })
+}
+
+async function deleteThread(id) {
+  validateThreadId(id)
+  await ensureHistory()
+  return serialize(async () => {
+    const threads = await readHistoryIndex()
+    const index = threads.findIndex((thread) => thread.id === id)
+    if (index < 0) return false
+    threads.splice(index, 1)
+    await writeHistoryIndex(threads)
+    await fs.rm(historyThreadPath(id), { force: true }).catch(() => undefined)
+    return true
   })
 }
 
@@ -561,8 +1035,11 @@ module.exports = {
   listAgents,
   saveAgent,
   deleteAgent,
-  getAllChats,
-  saveAgentChats,
+  listThreads,
+  getThread,
+  saveThread,
+  renameThread,
+  deleteThread,
   exportAgentDocument,
   importAgentText,
   getApiKey,

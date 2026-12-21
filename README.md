@@ -13,10 +13,11 @@ Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用
 左侧导航的「智能体库」是管理智能体的界面：
 
 - **新建 / 编辑**：名称、头像、身份与角色、聊天语料、「语料中的你」（可选）。
-- **删除**：同时清除该智能体的单人对话记录。
+- **删除**：只从智能体库移除智能体；它的单人话题和双人场次会保留为只读历史，可在对话页或历史场次中查看、单独删除。
 - **导出 JSON**：每个智能体单独导出一个 JSON 文件，包含身份与角色设定、原始语料、头像。
 - **导入 JSON**：读入本应用导出的智能体文件，创建为一个新智能体，不覆盖已有角色。
 - 头像支持上传 PNG / JPEG / WebP（自动裁成正方形、压缩为 512px WebP），也可以使用 emoji / 名字首字加底色。
+- 界面中的所有按钮使用统一的 14px 圆角；颜色选择圆点保持圆形。
 - 创建和编辑智能体**不需要配置 API Key，也不会调用 DeepSeek**。
 
 ### 2. 提示词：身份与角色 + 聊天语料直接交给模型
@@ -34,18 +35,23 @@ Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用
 
 ### 3. 单人对话
 
-- 左侧选择智能体，右侧聊天，回复以流式方式逐字出现。
+- 页面是**左中右三栏**：左侧选择智能体，中间查看当前智能体的话题，右侧聊天。三栏合在同一个大面板里，内部用竖线分隔。回复以流式方式逐字出现。
+- 每个智能体可以保存多个话题；点击「新话题」开始一个空草稿，发出第一条消息后才写入本机。历史话题不会因为新话题被清空。
+- 左侧切换智能体会同时切换中列的话题；话题支持打开、切换、内联重命名、删除（删除前确认）。
+- 本机把话题索引保存到 `userData/history/index.json`，每个话题的完整消息保存到 `userData/history/threads/<id>.json`。单个话题**不设保存条数上限**，重启后仍在。
+- 旧版 `chats.json` 会在首次启动时自动迁移为单人话题；旧版双人记录从未保存，无法恢复。
+- 未配置 API Key 时不能发送，输入框和发送按钮为禁用状态，并给出设置入口。
+- 智能体被删除后，它的历史话题仍会出现在左侧的「已删除」条目中，可只读查看，但不能继续发送或新建话题。
 - 可以中途停止；已生成的部分会保留为助手消息。
-- **单人对话不设保存条数上限**，每个智能体的对话独立保存在本机 `userData/chats.json`，重启后仍在。
-- 切换智能体不会丢对话；点击「新对话」可清空当前智能体的对话（会二次确认）。
-- 未配置 API Key 时只能输入草稿，发送会被禁用，并给出设置入口。
-- 清空某个智能体的对话不会删除智能体本身。
 
 ### 4. 双人剧场
 
-- 选择两个不同的智能体，可以设置话题 / 场景（可选）。
+- 选择两个不同的智能体，可以设置话题 / 场景（可选）。导演台和右侧舞台合在同一个大面板里，中间用竖线分隔。
 - **对谈时长**：1–60 分钟；**发言间隔**：1–120 秒。
 - 单场最多 80 轮，作为 API 调用费用的安全上限。
+- 每场对谈自动保存为 `history` 中的双人场次；每完成一句保存一次进度，提前结束、到点或出错时保存结束原因和已完成对白。
+- 页头「历史场次」按钮打开场次列表，可删除历史场次；点击某场可在当前舞台只读回放，回放时开始按钮禁用，按钮变为「返回当前舞台」。
+- 异常退出时仍在运行的场次，会在下次启动时标记为「已中断」，已完成的对白仍可查看；未生成完的草稿不会保存。
 - 计时语义：
   1. 点击「开始对谈」后，智能体 A 立即开口，没有首轮间隔；
   2. 每说完一句，停顿设定的秒数，再轮到另一方；
@@ -136,16 +142,16 @@ npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
-- 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 87.9 MB。
-- 当前产物：`dist/Echo智能体 Setup 0.1.0.exe`（约 87.9 MB，未签名）、`dist/EchoAgent-0.1.0.appx`（约 127 MB，未签名，Store 用）和 `dist/win-unpacked/`。当前 NSIS 版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；**尚未在全新系统上完成安装/卸载测试**，`.appx` 尚未上传到 Partner Center 做商店安装验证。
+- 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 88 MB。
+- 当前产物：`dist/Echo智能体 Setup 0.2.0.exe`（约 88 MB，未签名）、`dist/EchoAgent-0.2.0.appx`（约 127 MB，未签名，Store 用）和 `dist/win-unpacked/`。当前 0.2.0 打包版已用 Playwright 从 `dist/win-unpacked` 真实启动验证（版本、隔离数据目录和渲染层桥接正常）；此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）。**0.2.0 尚未在全新系统上完成安装/卸载测试**，`.appx` 尚未上传到 Partner Center 做商店安装验证。
 - 当前 Electron 43.10.1 版本已在含中文的临时目录中实测可直接运行 `dist/win-unpacked/Echo智能体.exe`；如果仍遇到启动即退出，可将整个 `win-unpacked` 目录复制到纯 ASCII 路径排查。
 
 **Microsoft Store（MSIX/PWA 产品类型）：**
 
 - Partner Center 产品身份已写入 `electron-builder.yml` 的 `appx` 配置：`Package/Identity/Name` = `vilotime.Echo`，`Package/Identity/Publisher` = `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`，`PublisherDisplayName` = `vilotime`，Store ID 为 `9PCJB7Z59RZG`。这些值必须与 Partner Center 完全一致，否则会报包标识无效。
 - 构建命令是 `npm run dist:appx`，使用 electron-builder 的 AppX target。商店的 MSIX/PWA 产品接受 `.appx`；不需要 Package URL、安装参数或自备代码签名证书。不要在本地上传前签名，Store 审核通过后会用 Microsoft 证书重新签名。
-- 在 Partner Center 的 Packages 页上传 `dist/EchoAgent-0.1.0.appx`；在 **Device family availability** 中至少勾选 **Windows 10/11 Desktop**，否则客户无法获取。
-- 商店 listing 仍需要公开的隐私政策 URL；请先将 [PRIVACY.md](<PRIVACY.md>) 末尾的联系方式占位符替换为真实联系信息并发布到公网。
+- 在 Partner Center 的 Packages 页上传 `dist/EchoAgent-0.2.0.appx`；在 **Device family availability** 中至少勾选 **Windows 10/11 Desktop**，否则客户无法获取。
+- 商店 listing 仍需要公开的隐私政策 URL；请将 [PRIVACY.md](<PRIVACY.md>) 发布到公网并在商店填写链接（联系方式已写在文件末尾，发布前请确认仍有效）。
 
 ### 自动化测试
 
@@ -158,7 +164,9 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 
 - 测试入口会把 `userData` 指向 `test/runs*/` 下的隔离目录，不会读写正式数据。
 - 测试以 `--no-sandbox` 启动 Electron，不依赖真实 API Key。
+- 测试覆盖历史话题保存/切换/重命名/删除、双人历史保存与只读回放、旧 `chats.json` 迁移、中断场次恢复、删除智能体后只读历史保留等。
 - 截图和运行产物保存在 `test/shots/` 与 `test/runs*/`，已被 `.gitignore` 忽略。
+- 需要重新生成商店演示图（虚构数据，1920×1080）时运行 `node test/make-store-screenshots.js`，结果保存在 `store/screenshots/`。
 
 ---
 
@@ -169,10 +177,12 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 | 文件 / 位置 | 内容 |
 | --- | --- |
 | `agents.json` | 智能体的名称、头像 data URL、身份与角色设定（字段名 `personality`）、原始语料、身份标识、时间戳 |
-| `chats.json` | 单人对话历史；按智能体 id 分组；**不截断条数** |
+| `history/index.json` | 单人话题和双人场次的索引：标题、预览、消息数、时间、智能体快照显示信息；**不截断条数** |
+| `history/threads/<id>.json` | 单个单人话题或双人场次的完整消息与场次配置 |
+| `chats.json` | 旧版单人聊天文件；只在首次启动迁移时读取，迁移后原文件保留但不再写入 |
 | `settings.json` | API 地址和模型名 |
 | `secrets.json` | API Key（`safeStorage` 密文或 Base64 明文兜底） |
-| 渲染层 localStorage | 仅记住上次选择的智能体 id（`echo.lastAgentId`）；不再保存聊天记录 |
+| 渲染层 localStorage | 仅记住上次选择的智能体/话题（`echo.lastAgentId`、`echo.lastThread.<agentId>`）以及未保存的新话题草稿标记；不保存聊天消息 |
 
 网络请求：
 
@@ -186,7 +196,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 
 - 单人对话：该智能体的 system prompt（身份与角色设定 + 最多约 8,000 字本人发言样本 + 说话规则），最近最多 30 条 / 18,000 字消息，以及本次用户消息。
 - 双人剧场：当前发言智能体的 system prompt、对方的名字、场景（如有），最近最多 30 句 / 18,000 字对白。
-- 原始语料会以**明文**保存在本机 `agents.json`，对话记录以明文保存在 `chats.json`；请自行保护设备和备份。
+- 原始语料会以**明文**保存在本机 `agents.json`，单人话题和双人场次以明文保存在 `history/` 目录；请自行保护设备和备份。
 - 导出 JSON 包含原始语料；导出前会显示提醒。
 
 API Key：
@@ -200,10 +210,10 @@ API Key：
 ## 进程与安全模型
 
 - `BrowserWindow` 使用 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。
-- `preload.js` 只暴露白名单 API（智能体、对话、设置、AI 请求、应用信息），不暴露 `ipcRenderer`。
+- `preload.js` 只暴露白名单 API（智能体、历史、设置、AI 请求、应用信息），不暴露 `ipcRenderer`。
 - 主进程通道：
   - `echo:agents:list / save / delete / export / import`
-  - `echo:chats:get-all / save-agent`
+  - `echo:history:list / get / save / rename / delete`
   - `echo:settings:get / save / test`
   - `echo:ai:start / abort` + 事件 `echo:ai:event`
   - `echo:app:open-data-dir`
@@ -222,10 +232,10 @@ API Key：
 - 真实 DeepSeek API、系统原生文件对话框、macOS / Linux 构建、未加 `--no-sandbox` 的标准桌面启动尚未验证。
 - 自动化测试位于 `test/`，可用 `npm run test:e2e` 运行；目前没有纯函数单元测试。
 - 早期 Electron 版本在含中文的路径下直接运行曾会崩溃（`0xC0000005`）；当前 Electron 43.10.1 已实测可从含中文路径启动。NSIS 安装包已生成但尚未在干净机器上完成安装/卸载验证，安装包未签名。
-- 单人对白不限制条数，但所有历史保存在一个 `chats.json` 中，每次追加消息会重写该文件；历史特别大时性能会下降。后续如有需要可以改成按智能体分文件或追加日志。
+- 单人话题不限制条数；每个话题单独保存在 `history/threads/` 中，但单个话题特别长时，每次保存仍会重写该话题的完整文件，性能会下降。后续可以改成追加日志或分段存储。
 - 单人对白每次只发送最近最多 30 条给模型；更早的聊天仍保存，但不会进入上下文。
-- 双人剧场的对白只保留在当前页面内存中，离开页面/重启后不保存，也不能导出为文本；单场最多 80 轮。
-- 没有历史会话列表、搜索、文本导出。
+- 双人剧场每场会保存到历史中，并可在应用内只读回放，但还不能导出为文本；单场最多 80 轮。
+- 目前没有跨智能体/场次的搜索与文本导出；历史场次按 `duet` 类型单独列出。
 - 没有安装包签名、多窗口、账号体系、自动更新（应用图标已提供在 `build/`）。
 - 聊天语料没有自动脱敏；发送给 DeepSeek 前已离开本机，请自行判断。
 - 双人剧场每次只发送最近最多 30 句；剧情超过该长度时模型不会看到最前面的内容。
@@ -239,7 +249,7 @@ API Key：
 | --- | --- |
 | 启动提示没有 Electron 桥接 | 不要用浏览器直接打开 `index.html`，在项目根目录运行 `npm start` |
 | `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.10.1。仍失败时查看终端里 Electron 的报错 |
-| 点「新对话」确认后输入不了 | 旧版 Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。当前版本已升级到 43.10.1，并把确认框改走标题为 `Echo-hint` 的 Electron 原生弹窗；请重新 `npm install` 并重启应用（或重装新安装包） |
+| 点确认框后输入不了 | 旧版 Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。当前版本已升级到 43.10.1，并把确认框改走标题为 `Echo-hint` 的 Electron 原生弹窗；请重新 `npm install` 并重启应用（或重装新安装包） |
 | `dist/win-unpacked/Echo智能体.exe` 启动即退出 | 早期版本曾在含中文等非 ASCII 的路径下以 `0xC0000005` 退出；当前 Electron 43.10.1 已实测可在中文路径启动。若仍遇到，可把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
 | 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用。如果终端环境把项目文件标为 Windows Low integrity，Electron 会继承低完整性，导致 AppData 不可写；把 `dist` 和整个 `node_modules`（含 Electron 与 app-builder 构建辅助程序）设为 Medium 后重新启动/构建 |
@@ -250,7 +260,7 @@ API Key：
 | 429 | 触发限流，稍后再试，或降低双人剧场调用频率 |
 | 无法连接 | 检查网络、API 地址；本机代理需可访问 |
 | 智能体创建失败 | 检查名称、身份与角色、聊天语料是否为空；无需 API Key |
-| 对话记录丢了 | 对话在 `userData/chats.json`；删除智能体会同时删除对应记录；清空数据目录会全部丢失 |
+| 对话记录丢了 | 单人话题和双人场次在 `userData/history/`；旧版单人对话会在首次启动时从 `chats.json` 迁入 `history/`。删除智能体不会删除历史，只有删除话题/场次或清空数据目录才会失去对应记录 |
 | 智能体换电脑后 Key 失效 | `safeStorage` 密文不可跨设备解密，需要在设置里重填 |
 
 ---

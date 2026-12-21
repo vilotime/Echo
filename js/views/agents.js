@@ -202,7 +202,7 @@
       const confirmed = Echo.confirm(
         '删除智能体「' +
           agent.name +
-          '」？\n\n此操作不可恢复，和 TA 的单人对话记录也会一起清除。'
+          '」？\n\n此操作不可恢复。已有的话题和双人场次会保留为只读历史，可在单人对话中逐个删除。'
       )
       if (!confirmed) return
 
@@ -213,10 +213,9 @@
           showAlert('这个智能体已经不存在了，刷新后再试。')
           return
         }
-        Echo.chatStore.removeAgent(agent.id)
         setAgents(agents.filter((item) => item.id !== agent.id))
         renderGrid()
-        Echo.toast('已删除「' + agent.name + '」', 'success')
+        Echo.toast('已删除「' + agent.name + '」，历史记录已保留', 'success')
       } catch (error) {
         showAlert(Echo.errorMessage(error))
       } finally {

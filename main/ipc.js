@@ -17,8 +17,11 @@ const CHANNELS = {
   agentsDelete: 'echo:agents:delete',
   agentsExport: 'echo:agents:export',
   agentsImport: 'echo:agents:import',
-  chatsGetAll: 'echo:chats:get-all',
-  chatsSaveAgent: 'echo:chats:save-agent',
+  historyList: 'echo:history:list',
+  historyGet: 'echo:history:get',
+  historySave: 'echo:history:save',
+  historyRename: 'echo:history:rename',
+  historyDelete: 'echo:history:delete',
   settingsGet: 'echo:settings:get',
   settingsSave: 'echo:settings:save',
   settingsTest: 'echo:settings:test',
@@ -332,9 +335,16 @@ function registerIpcHandlers() {
   ipcMain.handle(CHANNELS.agentsExport, handleExport)
   ipcMain.handle(CHANNELS.agentsImport, handleImport)
 
-  ipcMain.handle(CHANNELS.chatsGetAll, () => store.getAllChats())
-  ipcMain.handle(CHANNELS.chatsSaveAgent, (_event, agentId, messages) =>
-    store.saveAgentChats(agentId, messages)
+  ipcMain.handle(CHANNELS.historyList, () => store.listThreads())
+  ipcMain.handle(CHANNELS.historyGet, (_event, id) => store.getThread(id))
+  ipcMain.handle(CHANNELS.historySave, (_event, id, payload) =>
+    store.saveThread(id, payload)
+  )
+  ipcMain.handle(CHANNELS.historyRename, (_event, id, title) =>
+    store.renameThread(id, title)
+  )
+  ipcMain.handle(CHANNELS.historyDelete, (_event, id) =>
+    store.deleteThread(id)
   )
 
   ipcMain.handle(CHANNELS.settingsGet, () => store.getSettingsView())

@@ -5,6 +5,8 @@
   Echo.views = Echo.views || {}
 
   const LAST_AGENT_KEY = 'echo.lastAgentId'
+  const LAST_THREAD_PREFIX = 'echo.lastThread.'
+  const NEW_TOPIC_MARKER = '__new__'
   const SUGGESTIONS = [
     '今天有点累，陪我聊两句。',
     '用你平时的语气，吐槽一下周一。',
@@ -17,7 +19,7 @@
       '  <div>' +
       '    <p class="eyebrow">DIALOGUE · 单人对话</p>' +
       '    <h1>和 TA 聊聊</h1>' +
-      '    <p class="page-desc">选一个智能体，像平时聊天一样开口。TA 会用你教给它的语气回应。</p>' +
+      '    <p class="page-desc">选一个智能体，像平时聊天一样开口。每个话题都分别保存在本机，旧话题不会因为新话题被清空。</p>' +
       '  </div>' +
       '</header>'
     )
@@ -49,29 +51,102 @@
     )
   }
 
+  function readStorage(key) {
+    try {
+      return window.localStorage.getItem(key) || ''
+    } catch {
+      return ''
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      window.localStorage.setItem(key, value)
+    } catch {
+      // localStorage 被禁用时仅失去“记住上次选择”的便利。
+    }
+  }
+
+  function formatTopicTime(value) {
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+    const now = new Date()
+    if (date.toDateString() === now.toDateString()) {
+      return date.toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    }
+    if (date.getFullYear() === now.getFullYear()) {
+      return date.toLocaleDateString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit'
+      })
+    }
+    return date.toLocaleDateString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    })
+  }
+
   Echo.views.chat = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--chat'
 
-    const agents = ctx.agents.slice()
-    if (!agents.length) {
-      element.innerHTML = pageHead() + emptyAgentsPage()
-      const createButton = element.querySelector('#chat-empty-create')
-      createButton.addEventListener('click', () => {
+    const activeAgents = ctx.agents.slice()
+    let threads = []
+    let agents = []
+    let selectedId = ''
+    let selectedThreadId = null
+    let selectedMessages = []
+    let loadingThreadId = ''
+    let streaming = null
+    let chatError = ''
+    let renamingThreadId = ''
+    let loadToken = 0
+    let destroyed = false
+
+    function refreshThreads() {
+      threads = Echo.historyStore
+        .list()
+        .filter((thread) => thread.kind === 'single')
+      const activeIds = new Set(activeAgents.map((agent) => agent.id))
+      const next = activeAgents.map((agent) => ({ ...agent, deleted: false }))
+      const seen = new Set(activeIds)
+      for (const thread of threads) {
+        if (seen.has(thread.agentId)) continue
+        if (!thread.agent || !thread.agent.id) continue
+        seen.add(thread.agentId)
+        next.push({ ...thread.agent, deleted: true })
+      }
+      agents = next
+    }
+
+    refreshThreads()
+
+    function bindEmptyCreate(button) {
+      if (!button) return
+      button.addEventListener('click', () => {
         if (typeof ctx.openAgentCreator === 'function') {
           ctx.openAgentCreator()
         } else {
           ctx.navigate('agents')
         }
       })
+    }
+
+    if (!agents.length) {
+      element.innerHTML = pageHead() + emptyAgentsPage()
+      bindEmptyCreate(element.querySelector('#chat-empty-create'))
       return { element }
     }
 
     element.classList.add('page--stage')
     element.innerHTML =
       pageHead() +
-      '<div class="chat-layout">' +
-      '  <aside class="agent-rail panel">' +
+      '<div class="chat-layout panel">' +
+      '  <aside class="agent-rail">' +
       '    <div class="panel-head">' +
       '      <div>' +
       '        <p class="eyebrow">CHOOSE</p>' +
@@ -81,7 +156,20 @@
       '    </div>' +
       '    <div class="agent-list" id="chat-agent-list"></div>' +
       '  </aside>' +
-      '  <section class="chat-panel panel">' +
+      '  <aside class="topic-rail">' +
+      '    <div class="panel-head">' +
+      '      <div>' +
+      '        <p class="eyebrow">TOPICS</p>' +
+      '        <h2>话题</h2>' +
+      '      </div>' +
+      '      <span class="count-pill" id="chat-topic-count"></span>' +
+      '    </div>' +
+      '    <button class="btn btn-primary btn-block new-topic-btn" id="chat-new-topic" type="button" aria-label="新话题" title="新话题">' +
+      Echo.icon('plus', 15) +
+      '<span>新话题</span></button>' +
+      '    <div class="topic-list" id="chat-topic-list"></div>' +
+      '  </aside>' +
+      '  <section class="chat-panel">' +
       '    <header class="chat-head" id="chat-head"></header>' +
       '    <div class="chat-banners" id="chat-banners"></div>' +
       '    <div class="chat-scroll" id="chat-scroll"></div>' +
@@ -104,6 +192,9 @@
 
     const agentList = element.querySelector('#chat-agent-list')
     const agentCount = element.querySelector('#chat-agent-count')
+    const topicList = element.querySelector('#chat-topic-list')
+    const topicCount = element.querySelector('#chat-topic-count')
+    const newTopicButton = element.querySelector('#chat-new-topic')
     const head = element.querySelector('#chat-head')
     const banners = element.querySelector('#chat-banners')
     const scrollBox = element.querySelector('#chat-scroll')
@@ -115,9 +206,67 @@
     const composerBox = element.querySelector('.composer-box')
     const autoResize = Echo.attachAutoResize(input)
 
+    const rememberedAgent = readStorage(LAST_AGENT_KEY)
+    selectedId = agents.some((agent) => agent.id === rememberedAgent)
+      ? rememberedAgent
+      : agents[0].id
+
+    function selectedAgent() {
+      return agents.find((agent) => agent.id === selectedId) || null
+    }
+
+    function selectedThread() {
+      return threads.find((thread) => thread.id === selectedThreadId) || null
+    }
+
+    function isDeletedAgent() {
+      const agent = selectedAgent()
+      return !agent || Boolean(agent.deleted)
+    }
+
+    function topicsFor(agentId) {
+      return threads
+        .filter((thread) => thread.agentId === agentId)
+        .slice()
+        .sort((left, right) => {
+          const leftTime = Date.parse(left.updatedAt) || 0
+          const rightTime = Date.parse(right.updatedAt) || 0
+          return rightTime - leftTime
+        })
+    }
+
+    function rememberAgent(id) {
+      writeStorage(LAST_AGENT_KEY, id)
+    }
+
+    function rememberThread(agentId, threadId) {
+      writeStorage(LAST_THREAD_PREFIX + agentId, threadId)
+    }
+
+    function markNewTopic(agentId) {
+      writeStorage(LAST_THREAD_PREFIX + agentId, NEW_TOPIC_MARKER)
+    }
+
+    function pickThreadForAgent(agentId) {
+      const list = topicsFor(agentId)
+      const remembered = readStorage(LAST_THREAD_PREFIX + agentId)
+      if (remembered === NEW_TOPIC_MARKER) return null
+      if (remembered && list.some((thread) => thread.id === remembered)) {
+        return remembered
+      }
+      return list[0] ? list[0].id : null
+    }
+
     function focusInputSoon() {
       const focus = () => {
-        if (!input.isConnected || input.disabled) return
+        if (
+          destroyed ||
+          !input.isConnected ||
+          input.disabled ||
+          loadingThreadId
+        ) {
+          return
+        }
         input.focus()
       }
       focus()
@@ -125,58 +274,110 @@
       window.requestAnimationFrame(focus)
     }
 
-    let chats = Echo.chatStore.load()
-    let selectedId = agents[0].id
-    try {
-      const remembered = window.localStorage.getItem(LAST_AGENT_KEY)
-      if (remembered && agents.some((agent) => agent.id === remembered)) {
-        selectedId = remembered
-      }
-    } catch {
-      // localStorage 被禁用时忽略，退回第一个智能体。
-    }
-
-    let streaming = null
-    let chatError = ''
-
-    function rememberAgent(id) {
-      try {
-        window.localStorage.setItem(LAST_AGENT_KEY, id)
-      } catch {
-        // 忽略存储失败。
-      }
-    }
-
-    function selectedAgent() {
-      return agents.find((agent) => agent.id === selectedId) || agents[0]
-    }
-
-    function messagesOf(agentId) {
-      return chats[agentId] || []
-    }
-
-    function persistAgent(agentId) {
-      Echo.chatStore.saveAgent(agentId, messagesOf(agentId)).catch((error) => {
-        chatError = '对话记录保存到本机失败：' + Echo.errorMessage(error)
-        renderError()
-      })
-    }
-
-    function appendMessage(agentId, message) {
-      const next = messagesOf(agentId).concat([message])
-      chats[agentId] = next
-      persistAgent(agentId)
-    }
-
     function scrollToBottom() {
       scrollBox.scrollTop = scrollBox.scrollHeight
     }
 
+    /* --------------------------- 左侧栏 --------------------------- */
+
+    function isDeletedAgentId(agentId) {
+      const agent = agents.find((item) => item.id === agentId)
+      return !agent || Boolean(agent.deleted)
+    }
+
+    function topicListMarkup(agentId) {
+      const list = topicsFor(agentId)
+      const actionsDisabled = Boolean(streaming || loadingThreadId)
+      const isDraft = agentId === selectedId && selectedThreadId === null
+      const rows = []
+
+      if (isDraft) {
+        rows.push(
+          '<div class="topic-pick is-active topic-pick--draft" aria-current="true">' +
+            '<div class="topic-pick__draft">' +
+            '<strong class="topic-pick__title">新话题</strong>' +
+            '<span class="topic-pick__meta"><span class="topic-pick__preview">发送第一条消息后自动保存</span></span>' +
+            '</div>' +
+            '</div>'
+        )
+      }
+
+      for (const thread of list) {
+        const active = thread.id === selectedThreadId
+        if (thread.id === renamingThreadId) {
+          rows.push(
+            '<div class="topic-pick is-renaming' +
+              (active ? ' is-active' : '') +
+              '">' +
+              '<input class="topic-rename" type="text" maxlength="60" data-topic-rename="' +
+              Echo.escapeHtml(thread.id) +
+              '" value="' +
+              Echo.escapeHtml(thread.title) +
+              '" aria-label="话题标题">' +
+              '</div>'
+          )
+          continue
+        }
+
+        const preview = thread.preview || '暂无消息'
+        rows.push(
+          '<div class="topic-pick' +
+            (active ? ' is-active' : '') +
+            '" data-topic-id="' +
+            Echo.escapeHtml(thread.id) +
+            '">' +
+            '<button class="topic-pick__main" type="button" data-topic-open="' +
+            Echo.escapeHtml(thread.id) +
+            '">' +
+            '<strong class="topic-pick__title">' +
+            Echo.escapeHtml(thread.title) +
+            '</strong>' +
+            '<span class="topic-pick__meta"><span class="topic-pick__preview">' +
+            Echo.escapeHtml(preview) +
+            '</span><time>' +
+            Echo.escapeHtml(formatTopicTime(thread.updatedAt)) +
+            '</time></span>' +
+            '</button>' +
+            '<span class="topic-pick__actions">' +
+            '<button class="icon-btn topic-action" type="button" data-topic-action="rename" data-topic-id="' +
+            Echo.escapeHtml(thread.id) +
+            '" title="重命名话题" aria-label="重命名话题"' +
+            (actionsDisabled ? ' disabled' : '') +
+            '>' +
+            Echo.icon('edit', 14) +
+            '</button>' +
+            '<button class="icon-btn topic-action" type="button" data-topic-action="delete" data-topic-id="' +
+            Echo.escapeHtml(thread.id) +
+            '" title="删除话题" aria-label="删除话题"' +
+            (actionsDisabled ? ' disabled' : '') +
+            '>' +
+            Echo.icon('trash', 14) +
+            '</button>' +
+            '</span>' +
+            '</div>'
+        )
+      }
+
+      if (!rows.length) {
+        rows.push(
+          '<p class="topic-empty">' +
+            (isDeletedAgentId(agentId)
+              ? '这个智能体已删除，暂无历史话题。'
+              : '还没有保存的话题。发送第一条消息后会自动保存在这里。') +
+            '</p>'
+        )
+      }
+
+      return rows.join('')
+    }
+
     function renderAgentList() {
       agentCount.textContent = String(agents.length)
+      const locked = Boolean(streaming || loadingThreadId)
       agentList.innerHTML = agents
         .map((agent) => {
           const active = agent.id === selectedId
+          const count = topicsFor(agent.id).length
           return (
             '<button class="agent-pick' +
             (active ? ' is-active' : '') +
@@ -184,23 +385,106 @@
             Echo.escapeHtml(agent.id) +
             '" aria-pressed="' +
             (active ? 'true' : 'false') +
-            '">' +
-            Echo.avatarMarkup(agent, 'sm') +
+            '"' +
+            (locked ? ' disabled' : '') +
+            '>' +
+            Echo.avatarMarkup(agent, 'xs') +
             '<span class="agent-pick__body"><strong>' +
             Echo.escapeHtml(agent.name) +
-            '</strong></span>' +
-            '<span class="agent-pick__mark" aria-hidden="true">' +
-            (active ? Echo.icon('chat', 15) : '') +
-            '</span>' +
+            '</strong><span class="agent-pick__meta">' +
+            count +
+            ' 个话题' +
+            (agent.deleted ? ' · 已删除' : '') +
+            '</span></span>' +
             '</button>'
           )
         })
         .join('')
     }
 
+    function renderTopicList() {
+      if (!selectedId) {
+        topicCount.textContent = '0'
+        topicList.innerHTML = ''
+        return
+      }
+      if (
+        renamingThreadId &&
+        !threads.some(
+          (thread) =>
+            thread.id === renamingThreadId && thread.agentId === selectedId
+        )
+      ) {
+        renamingThreadId = ''
+      }
+      topicCount.textContent = String(topicsFor(selectedId).length)
+      topicList.innerHTML = topicListMarkup(selectedId)
+      if (renamingThreadId) {
+        const renameInput = topicList.querySelector(
+          'input[data-topic-rename="' + renamingThreadId + '"]'
+        )
+        if (renameInput) attachRenameEvents(renameInput, renamingThreadId)
+      }
+    }
+
+    function attachRenameEvents(renameInput, threadId) {
+      let finished = false
+      const finish = (commit) => {
+        if (finished) return
+        finished = true
+        const nextTitle = renameInput.value.trim()
+        const thread = threads.find((item) => item.id === threadId)
+        if (!commit || !nextTitle || !thread || nextTitle === thread.title) {
+          renamingThreadId = ''
+          renderTopicList()
+          focusInputSoon()
+          return
+        }
+        renamingThreadId = ''
+        renderTopicList()
+        Echo.historyStore
+          .renameThread(threadId, nextTitle)
+          .then(() => {
+            if (destroyed) return
+            refreshThreads()
+            renderAll()
+            focusInputSoon()
+          })
+          .catch((error) => {
+            if (destroyed) return
+            chatError = '重命名话题失败：' + Echo.errorMessage(error)
+            renderError()
+          })
+      }
+      renameInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          finish(true)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          finish(false)
+        }
+      })
+      renameInput.addEventListener('blur', () => finish(true))
+      renameInput.focus()
+      renameInput.select()
+    }
+
+    function startRename(threadId) {
+      if (streaming || loadingThreadId) return
+      renamingThreadId = threadId
+      renderTopicList()
+    }
+
+    /* --------------------------- 对话区 --------------------------- */
+
     function renderHead() {
       const agent = selectedAgent()
-      const currentMessages = messagesOf(selectedId)
+      if (!agent) {
+        head.innerHTML = ''
+        return
+      }
+      const thread = selectedThread()
       head.innerHTML =
         '<div class="chat-head__person">' +
         Echo.avatarMarkup(agent, 'md') +
@@ -208,23 +492,32 @@
         '<h2>' +
         Echo.escapeHtml(agent.name) +
         '</h2>' +
+        '<div class="chat-head__meta">' +
+        '<span class="chat-head__topic">' +
+        Echo.escapeHtml(thread ? thread.title : '新话题') +
+        '</span>' +
         (agent.ownerAlias
-          ? '<div class="chat-head__meta"><span>语料身份：' +
+          ? '<span>语料身份：' +
             Echo.escapeHtml(agent.ownerAlias) +
-            '</span></div>'
+            '</span>'
           : '') +
+        (agent.deleted ? '<span>已删除 · 只读</span>' : '') +
         '</div>' +
         '</div>' +
-        '<button class="btn btn-ghost btn-small" type="button" data-action="clear-chat">' +
-        Echo.icon('refresh', 15) +
-        '新对话</button>'
-      if (!currentMessages.length && !streaming) {
-        const button = head.querySelector('[data-action="clear-chat"]')
-        if (button) button.disabled = true
-      }
+        '</div>'
     }
 
     function renderBanners() {
+      const agent = selectedAgent()
+      if (agent && agent.deleted) {
+        banners.hidden = false
+        banners.innerHTML =
+          '<div class="inline-banner inline-banner--info">' +
+          Echo.icon('info', 17) +
+          '<span>这个智能体已被删除，历史话题只能查看，不能继续发送消息或新建话题。</span>' +
+          '</div>'
+        return
+      }
       if (ctx.settings.hasApiKey) {
         banners.innerHTML = ''
         banners.hidden = true
@@ -256,7 +549,12 @@
     function updateSendButton() {
       const isStreaming = Boolean(streaming)
       const stopping = Boolean(streaming && streaming.stopping)
-      const canSend = Boolean(ctx.settings.hasApiKey) && Boolean(input.value.trim())
+      const canSend =
+        Boolean(ctx.settings.hasApiKey) &&
+        Boolean(selectedAgent()) &&
+        !isDeletedAgent() &&
+        !loadingThreadId &&
+        Boolean(input.value.trim())
       sendButton.type = isStreaming ? 'button' : 'submit'
       sendButton.disabled = isStreaming ? stopping : !canSend
       sendButton.classList.toggle('is-stop', isStreaming)
@@ -267,36 +565,60 @@
 
     function syncControls() {
       const agent = selectedAgent()
+      const deleted = isDeletedAgent()
       const hasKey = Boolean(ctx.settings.hasApiKey)
-      input.disabled = !hasKey
-      input.placeholder = hasKey
-        ? '和「' + agent.name + '」说点什么…'
-        : '请先在设置中配置 API Key'
+      const loading = Boolean(loadingThreadId)
+
+      input.disabled = !agent || deleted || !hasKey || loading
+      if (!agent) input.placeholder = '请先选择对话对象'
+      else if (deleted) input.placeholder = '该智能体已删除，只能查看历史话题'
+      else if (!hasKey) input.placeholder = '请先在设置中配置 API Key'
+      else if (loading) input.placeholder = '正在打开话题…'
+      else input.placeholder = '和「' + agent.name + '」说点什么…'
+
       updateSendButton()
       hint.textContent = streaming
         ? streaming.stopping
           ? '正在停止…'
           : '正在生成… 点击右侧按钮停止'
         : 'Enter 发送 · Shift + Enter 换行'
+
+      const locked = Boolean(streaming) || loading
       agentList.querySelectorAll('.agent-pick').forEach((button) => {
-        button.disabled = Boolean(streaming)
+        button.disabled = locked
       })
-      const clearButton = head.querySelector('[data-action="clear-chat"]')
-      if (clearButton) {
-        clearButton.disabled =
-          Boolean(streaming) || messagesOf(selectedId).length === 0
-      }
+      newTopicButton.disabled = locked || deleted
+      const topicTarget = deleted
+        ? '当前智能体已删除，不能新建话题'
+        : '为当前智能体新建话题'
+      newTopicButton.title = topicTarget
+      newTopicButton.setAttribute('aria-label', topicTarget)
+      topicList.querySelectorAll('[data-topic-action]').forEach((button) => {
+        button.disabled = locked
+      })
       renderError()
     }
 
     function renderMessages() {
       const agent = selectedAgent()
-      const currentMessages = messagesOf(selectedId)
+      if (!agent) {
+        scrollBox.innerHTML = ''
+        return
+      }
+      if (loadingThreadId && loadingThreadId === selectedThreadId) {
+        scrollBox.innerHTML =
+          '<div class="chat-loading">' +
+          '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+          '<p>正在打开话题…</p>' +
+          '</div>'
+        return
+      }
+
       const showStreaming = Boolean(
-        streaming && streaming.agentId === selectedId
+        streaming && streaming.threadId === selectedThreadId
       )
 
-      if (!currentMessages.length && !showStreaming) {
+      if (!selectedMessages.length && !showStreaming) {
         scrollBox.innerHTML =
           '<div class="chat-empty">' +
           '<div class="chat-empty__avatar">' +
@@ -313,7 +635,7 @@
               '<button class="suggestion" type="button" data-suggestion="' +
               Echo.escapeHtml(suggestion) +
               '"' +
-              (ctx.settings.hasApiKey ? '' : ' disabled') +
+              (ctx.settings.hasApiKey && !agent.deleted ? '' : ' disabled') +
               '>' +
               Echo.escapeHtml(suggestion) +
               '</button>'
@@ -323,7 +645,7 @@
         return
       }
 
-      const messagesHtml = currentMessages
+      const messagesHtml = selectedMessages
         .map((message) => {
           if (message.role === 'user') {
             return (
@@ -378,6 +700,15 @@
       scrollToBottom()
     }
 
+    function renderAll() {
+      renderAgentList()
+      renderTopicList()
+      renderHead()
+      renderBanners()
+      renderMessages()
+      syncControls()
+    }
+
     function updateStreamingBubble() {
       if (!streaming) return
       const bubble = scrollBox.querySelector('[data-streaming-bubble]')
@@ -398,19 +729,196 @@
       syncControls()
     }
 
+    /* --------------------------- 历史与发送 --------------------------- */
+
+    function appendMessage(message) {
+      selectedMessages = selectedMessages.concat([message])
+    }
+
+    function persistCurrentThread(agentId, threadId, snapshot) {
+      const promise = Echo.historyStore.saveThread(threadId, {
+        kind: 'single',
+        agentId,
+        messages: snapshot
+      })
+      promise
+        .then(() => {
+          if (destroyed) return
+          refreshThreads()
+          if (selectedId === agentId && selectedThreadId === threadId) {
+            rememberThread(agentId, threadId)
+          }
+          renderAll()
+        })
+        .catch((error) => {
+          if (destroyed) return
+          chatError = '话题保存失败：' + Echo.errorMessage(error)
+          renderError()
+        })
+      return promise
+    }
+
+    function loadThread(threadId) {
+      selectedThreadId = threadId
+      selectedMessages = []
+      loadingThreadId = threadId
+      chatError = ''
+      const token = ++loadToken
+      renderAll()
+
+      Echo.historyStore
+        .getThread(threadId)
+        .then((loaded) => {
+          if (destroyed || token !== loadToken || selectedThreadId !== threadId) {
+            return
+          }
+          selectedMessages = loaded
+          loadingThreadId = ''
+          refreshThreads()
+          renderAll()
+          scrollToBottom()
+          if (!isDeletedAgent() && ctx.settings.hasApiKey) focusInputSoon()
+        })
+        .catch((error) => {
+          if (destroyed || token !== loadToken || selectedThreadId !== threadId) {
+            return
+          }
+          loadingThreadId = ''
+          chatError = '打开话题失败：' + Echo.errorMessage(error)
+          renderAll()
+        })
+    }
+
+    function activateConversation(agentId, preferredThreadId) {
+      selectedId = agentId
+      chatError = ''
+      const threadId =
+        preferredThreadId !== undefined
+          ? preferredThreadId
+          : pickThreadForAgent(agentId)
+      if (threadId) {
+        rememberThread(agentId, threadId)
+        loadThread(threadId)
+        return
+      }
+      loadToken += 1
+      selectedThreadId = null
+      selectedMessages = []
+      loadingThreadId = ''
+      renderAll()
+      if (!isDeletedAgent() && ctx.settings.hasApiKey) focusInputSoon()
+    }
+
+    function startNewTopic() {
+      if (streaming || loadingThreadId || isDeletedAgent() || !selectedId) return
+      loadToken += 1
+      selectedThreadId = null
+      selectedMessages = []
+      loadingThreadId = ''
+      chatError = ''
+      input.value = ''
+      autoResize()
+      markNewTopic(selectedId)
+      renderAll()
+      focusInputSoon()
+    }
+
+    function switchAgent(agentId) {
+      if (streaming || loadingThreadId || agentId === selectedId) return
+      if (!agents.some((agent) => agent.id === agentId)) return
+      selectedId = agentId
+      rememberAgent(agentId)
+      chatError = ''
+      input.value = ''
+      autoResize()
+      activateConversation(agentId)
+    }
+
+    function openTopic(threadId) {
+      if (streaming || loadingThreadId) return
+      const thread = threads.find((item) => item.id === threadId)
+      if (!thread) return
+
+      if (thread.agentId !== selectedId) {
+        selectedId = thread.agentId
+        rememberAgent(selectedId)
+        chatError = ''
+      }
+      if (threadId === selectedThreadId && !loadingThreadId) {
+        focusInputSoon()
+        return
+      }
+      input.value = ''
+      autoResize()
+      rememberThread(selectedId, threadId)
+      loadThread(threadId)
+    }
+
+    async function deleteTopic(threadId) {
+      if (streaming || loadingThreadId) return
+      const thread = threads.find((item) => item.id === threadId)
+      if (!thread) return
+      const confirmed = Echo.confirm(
+        '删除话题「' + thread.title + '」？\n\n这会删除本机保存的这段聊天记录，无法恢复。'
+      )
+      if (!confirmed) return
+
+      try {
+        const removed = await Echo.historyStore.removeThread(threadId)
+        if (!removed) {
+          chatError = '这个话题已经不存在了。'
+          renderError()
+          return
+        }
+        const wasSelected = selectedThreadId === threadId
+        const previousAgentId = selectedId
+        refreshThreads()
+        if (!agents.length) {
+          renderNoAgents()
+          return
+        }
+        if (!agents.some((agent) => agent.id === selectedId)) {
+          selectedId = agents[0].id
+        }
+        if (
+          wasSelected ||
+          previousAgentId !== selectedId ||
+          loadingThreadId
+        ) {
+          activateConversation(selectedId)
+          return
+        }
+        renderAll()
+      } catch (error) {
+        chatError = '删除话题失败：' + Echo.errorMessage(error)
+        renderError()
+      }
+    }
+
+    function renderNoAgents() {
+      element.innerHTML = pageHead() + emptyAgentsPage()
+      bindEmptyCreate(element.querySelector('#chat-empty-create'))
+    }
+
     function sendMessage() {
-      if (streaming) return
+      if (streaming || loadingThreadId) return
       if (!ctx.settings.hasApiKey) {
         chatError = '还没有配置 DeepSeek API Key，请先到设置中填写。'
         renderError()
         return
       }
+      if (isDeletedAgent()) return
 
       const content = input.value.trim()
       if (!content) return
       const agent = selectedAgent()
       if (!agent) return
 
+      if (!selectedThreadId) {
+        selectedThreadId = Echo.createId('thr')
+        rememberThread(selectedId, selectedThreadId)
+      }
+      const threadId = selectedThreadId
       chatError = ''
       renderError()
       const userMessage = {
@@ -419,21 +927,21 @@
         content,
         createdAt: new Date().toISOString()
       }
-      appendMessage(agent.id, userMessage)
-      const history = messagesOf(agent.id)
+      appendMessage(userMessage)
+      persistCurrentThread(agent.id, threadId, selectedMessages.slice())
+      const history = selectedMessages.slice()
       input.value = ''
       autoResize()
 
       const local = {
         requestId: '',
         agentId: agent.id,
+        threadId,
         text: '',
         stopping: false
       }
       streaming = local
-      renderMessages()
-      syncControls()
-      // 点击发送按钮后焦点会留在按钮上；控制在输入框上，方便继续输入。
+      renderAll()
       focusInputSoon()
 
       try {
@@ -456,12 +964,13 @@
               const reply = local.text.trim()
               streaming = null
               if (reply) {
-                appendMessage(agent.id, {
+                appendMessage({
                   id: Echo.createId('msg'),
                   role: 'assistant',
                   content: reply,
                   createdAt: new Date().toISOString()
                 })
+                persistCurrentThread(agent.id, threadId, selectedMessages.slice())
               } else {
                 chatError = 'TA 这次没有说出话来，再试一次？'
               }
@@ -472,12 +981,13 @@
               const partial = local.text.trim()
               streaming = null
               if (partial) {
-                appendMessage(agent.id, {
+                appendMessage({
                   id: Echo.createId('msg'),
                   role: 'assistant',
                   content: partial,
                   createdAt: new Date().toISOString()
                 })
+                persistCurrentThread(agent.id, threadId, selectedMessages.slice())
               }
               if (error.code === 'ABORTED') {
                 // 用户主动停止：保留已经生成的部分，不报错。
@@ -490,7 +1000,6 @@
             }
           }
         )
-        // 用户可能在 requestId 返回前就点了停止；此时补发 abort，避免请求继续跑。
         if (local.requestId && (local.stopping || streaming !== local)) {
           window.echo.ai.abort(local.requestId)
         }
@@ -511,43 +1020,7 @@
       focusInputSoon()
     }
 
-    function clearConversation() {
-      if (streaming) return
-      const agent = selectedAgent()
-      if (!messagesOf(selectedId).length) return
-      if (
-        !Echo.confirm(
-          '清空和「' +
-            agent.name +
-            '」的当前对话？这会删除本机保存的这段聊天记录。'
-        )
-      ) {
-        return
-      }
-      chats[selectedId] = []
-      persistAgent(selectedId)
-      chatError = ''
-      renderMessages()
-      syncControls()
-      // 原生 confirm 关闭后 Chromium 可能把焦点还给「新对话」按钮；
-      // 同步和延迟各聚焦一次，确保新对话后可以直接继续输入。
-      focusInputSoon()
-    }
-
-    function switchAgent(id) {
-      if (streaming || id === selectedId) return
-      if (!agents.some((agent) => agent.id === id)) return
-      selectedId = id
-      rememberAgent(id)
-      chatError = ''
-      input.value = ''
-      autoResize()
-      renderAgentList()
-      renderHead()
-      renderMessages()
-      syncControls()
-      focusInputSoon()
-    }
+    /* --------------------------- 事件 --------------------------- */
 
     agentList.addEventListener('click', (event) => {
       const button = event.target.closest('[data-agent-id]')
@@ -555,9 +1028,20 @@
       switchAgent(button.getAttribute('data-agent-id'))
     })
 
-    head.addEventListener('click', (event) => {
-      if (event.target.closest('[data-action="clear-chat"]')) clearConversation()
+    topicList.addEventListener('click', (event) => {
+      const actionButton = event.target.closest('[data-topic-action]')
+      if (actionButton) {
+        const action = actionButton.getAttribute('data-topic-action')
+        const threadId = actionButton.getAttribute('data-topic-id')
+        if (action === 'rename') startRename(threadId)
+        if (action === 'delete') void deleteTopic(threadId)
+        return
+      }
+      const openButton = event.target.closest('[data-topic-open]')
+      if (openButton) openTopic(openButton.getAttribute('data-topic-open'))
     })
+
+    newTopicButton.addEventListener('click', startNewTopic)
 
     banners.addEventListener('click', (event) => {
       if (event.target.closest('[data-action="go-settings"]')) {
@@ -606,7 +1090,6 @@
       }
     })
 
-    // 点击输入框外围的留白也把焦点交给 textarea。
     composerBox.addEventListener('mousedown', (event) => {
       if (event.target === composerBox) {
         event.preventDefault()
@@ -614,15 +1097,15 @@
       }
     })
 
-    renderAgentList()
-    renderHead()
-    renderBanners()
-    renderMessages()
-    syncControls()
+    rememberAgent(selectedId)
+    renderAll()
 
-    if (ctx.settings.hasApiKey) {
-      // 此时视图可能还没被 app.js 插入文档；延迟聚焦，挂载后再真正获得焦点。
-      focusInputSoon()
+    const initialThreadId = pickThreadForAgent(selectedId)
+    if (initialThreadId) {
+      rememberThread(selectedId, initialThreadId)
+      loadThread(initialThreadId)
+    } else {
+      if (!isDeletedAgent() && ctx.settings.hasApiKey) focusInputSoon()
     }
 
     return {
@@ -639,6 +1122,8 @@
         )
       },
       destroy() {
+        destroyed = true
+        loadToken += 1
         const active = streaming
         streaming = null
         if (active && active.requestId) {

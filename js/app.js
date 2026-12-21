@@ -210,14 +210,14 @@
     }
 
     try {
-      const [agents, settings, chats] = await Promise.all([
+      const [agents, settings, threads] = await Promise.all([
         window.echo.agents.list(),
         window.echo.settings.get(),
-        window.echo.chats.getAll()
+        window.echo.history.list()
       ])
       state.agents = Array.isArray(agents) ? agents : []
       state.settings = settings
-      Echo.chatStore.init(chats)
+      Echo.historyStore.init(threads)
       state.page = 'chat'
       state.view = null
       state.pendingCreateAgent = false

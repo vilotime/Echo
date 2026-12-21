@@ -15,6 +15,7 @@
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
+8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -37,6 +38,7 @@ npm run dist:appx            # 生成 Microsoft Store 用的未签名 .appx
 npm run test:e2e            # 真实 Electron + 本地 mock DeepSeek 的端到端测试（约 90 秒）
 npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
+node test/make-store-screenshots.js # 用虚构演示数据重新生成 store/screenshots 下的商店截图（1920×1080）
 ```
 
 **Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），官方在 43.7.6 修复（backport #54462）。当前应用的确认框已经改为 `Echo.confirm()` → 主进程 Electron `dialog.showMessageBoxSync`，标题固定 `Echo-hint`；不要退回 `window.confirm()`，原生 JS 对话框标题只能是程序名。
@@ -47,7 +49,7 @@ npm run test:e2e:extra      # 只跑补充边界
 
 - `scripts/package.js`：在 Windows 上把 electron-builder 生成 NSIS 卸载器的方式从“运行只含卸载器的中间安装器”改为 electron-builder 自带的 `UninstallerReader` 直接解析中间安装器。受限环境运行 NSIS 中间安装器会报 `Error writing temporary file`，这样绕过去；最终安装包仍是同一个 electron-builder NSIS 模板。
 - `electron-builder.yml`：`electronDist: node_modules/electron/dist` 直接使用已安装的 Electron；`electronLanguages` 只保留 `zh-CN` / `en-US`；`compression: maximum`；`afterPack: scripts/afterPack.js` 删除未使用的 Windows WebGPU 扫描器 DLL（约 26 MB）。
-- 输出目录 `dist/`，Windows 产物为 `Echo智能体 Setup 0.1.0.exe`、`EchoAgent-0.1.0.appx` 和 `win-unpacked/`。
+- 输出目录 `dist/`，当前 Windows 产物为 `Echo智能体 Setup 0.2.0.exe`、`EchoAgent-0.2.0.appx` 和 `win-unpacked/`。
 - **Microsoft Store**：产品类型是 MSIX/PWA，但商店也接受 electron-builder AppX target 生成的 `.appx`。`electron-builder.yml` 的 `appx` 身份直接取自 Partner Center 的 Product identity：`identityName: vilotime.Echo`、`publisher: CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、`publisherDisplayName: vilotime`、Store ID `9PCJB7Z59RZG`。修改时必须和 Partner Center 完全一致，不能使用 package.json 的 name 或 `CN=ms` 占位值。AppX 图标在 `build/appx/`，用 `build/make-icon.py` 从同一品牌图标生成。Store 包保持未签名，上传到 Partner Center 后由 Microsoft 签名；`npm run dist:appx` 使用 `scripts/package.js --win appx --x64`。上传 Pages 后还要在 Device family availability 勾选 **Windows 10/11 Desktop**。
 
 ## 2. 目录与职责
@@ -61,17 +63,17 @@ main/
   api-url.js            默认地址/模型、normalizeApiBaseUrl、normalizeModelName
   deepseek.js           /models 测试、/chat/completions、SSE 解析、HTTP 错误翻译
   ipc.js                所有 ipcMain.handle、导入导出对话框、AI 活动请求表
-  store.js              agents.json、chats.json、settings.json、secrets.json
+  store.js              agents.json、settings.json、secrets.json、history/index.json + 每话题文件
 js/
   app.js                启动、导航、导航守卫、modal-root 清空、全局错误页
   icons.js              内联 SVG 图标（Echo.icon）
   utilities.js          escapeHtml、avatarMarkup、formatClock、toast、图片压缩
   prompts.js            身份与角色 + 语料 system prompt、单人/双人消息构建、示例语料
-  chat-store.js         单人对白渲染层缓存 + 调用主进程持久化
+  history-store.js      历史索引缓存、按需读取消息、按话题串行保存
   views/
     agents.js           智能体库页面、导入/导出/删除、编辑弹窗（智能体编辑器）
     chat.js             单人对话页
-    duet.js             双人剧场 + 计时/调度器
+    duet.js             双人剧场 + 计时/调度器 + 历史场次保存/回放
     settings.js         设置页
 build/
   icon.svg              应用图标矢量源
@@ -84,6 +86,7 @@ test/
   test-main.js          测试入口：设置隔离的 userData 后加载真实 main.js
   e2e.js                主流程端到端测试
   e2e-extra.js          补充边界测试
+  make-store-screenshots.js 用虚构演示数据生成 store/screenshots 下的商店截图（手动运行，不进测试）
 scripts/
   start.js              npm start：移除 ELECTRON_RUN_AS_NODE、以项目目录为入口、带 --no-sandbox
   package.js            npm run dist：调用 electron-builder；用 UninstallerReader 绕过 NSIS 中间安装器运行
@@ -124,10 +127,10 @@ AGENTS.md               本文件
 `js/app.js::boot()` 并行加载：
 
 ```js
-const [agents, settings, chats] = await Promise.all([
+const [agents, settings, threads] = await Promise.all([
   window.echo.agents.list(),
   window.echo.settings.get(),
-  window.echo.chats.getAll()
+  window.echo.history.list()
 ])
 ```
 
@@ -135,10 +138,10 @@ const [agents, settings, chats] = await Promise.all([
 
 - `state.agents = agents`
 - `state.settings = settings`
-- `Echo.chatStore.init(chats)` 灌入单人对白缓存
+- `Echo.historyStore.init(threads)` 灌入历史索引缓存（不加载所有话题消息）
 - 挂载 `chat` 页面
 
-所以新增需要启动时加载的数据时，要同步修改 boot 和 `chat-store.js` 的缓存接口。
+`history.list()` 的第一次调用会把旧 `chats.json` 迁移为话题文件，并把上次异常退出遗留的 `running` 双人场次收尾为 `interrupted`。所以 boot 必须尽早调用它，然后再启动任何双人场次。新增需要启动时加载的数据时，要同步修改 boot 和 `history-store.js` 的缓存接口。
 
 ### 3.3 命名空间与脚本顺序
 
@@ -147,7 +150,7 @@ const [agents, settings, chats] = await Promise.all([
 1. `js/icons.js`
 2. `js/utilities.js`
 3. `js/prompts.js`
-4. `js/chat-store.js`
+4. `js/history-store.js`
 5. 四个 views（agents、chat、duet、settings）
 6. `js/app.js`
 
@@ -178,18 +181,21 @@ const [agents, settings, chats] = await Promise.all([
 - 弹窗打开时把 `.app-shell` 设为 `inert`，关闭时恢复；弹窗挂在 `#modal-root`。
 - 关闭时做未保存修改确认；保存中禁止关闭（force 关闭除外）。
 - 保存走 `window.echo.agents.save(input)`，成功后更新本地列表、重新渲染卡片并关闭弹窗。
-- 删除前确认；成功后 `Echo.chatStore.removeAgent(id)` 清缓存（磁盘清理由主进程 `deleteAgent` 同时完成）。
+- 删除前确认；成功后只从 `agents.json` 移除智能体，已有单人话题和双人场次保留为只读历史（使用 `agent` / `agents` 快照显示）。需要清理历史时在单人对话的话题列表或双人历史里显式删除。
 
 ### 3.6 单人对白
 
-- 见 `js/views/chat.js`。消息在渲染层按智能体缓存；每次追加用户消息、助手完整回复、停止时的部分回复后调用 `Echo.chatStore.saveAgent(agentId, messages)` 写盘。
-- 打开/返回对话页时，`chat.js` 的 `mounted()` 负责把聊天区滚到最新一条；视图工厂执行时元素尚未插入文档，`scrollHeight` 为 0，只在那里调用 `scrollToBottom()` 会导致每次打开都停在顶部。切换智能体时已挂载，`renderMessages()` 会直接滚到底部。
+- 见 `js/views/chat.js`。使用 `Echo.historyStore` 按话题保存：索引在 `history/index.json`，消息在 `history/threads/<threadId>.json`。每次追加用户消息、助手完整回复、停止时的部分回复后保存完整消息快照；保存队列按话题串行，避免旧快照覆盖新消息。
+- 单人页是三栏结构（左中右）：左侧 `.agent-rail` 智能体列表（`#chat-agent-list`），中间 `.topic-rail` 话题列表（`#chat-topic-list`），右侧 `.chat-panel`。三栏共用同一个 `.chat-layout.panel`，内部用竖线分隔，不要拆成三个独立面板。左列点击智能体只切换当前对象；中列只显示当前智能体的话题，顶部「新话题」创建空草稿。不要改成单列内嵌折叠树，也不要恢复智能体下拉菜单。
+- 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）；中间列有 `TOPICS` 标题、话题数量、`#chat-new-topic` 和话题列表。话题标题取第一条用户消息截断（纯字符串，不调用模型），支持打开、切换、内联重命名、删除（确认框标题仍为 `Echo-hint`）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
+- 流式生成或话题加载期间禁用智能体切换、话题切换和新建话题；删除当前话题后回到该智能体最近的话题或新草稿。智能体删除后，其条目仍出现在左列并标为「已删除」，中列只显示历史话题，不能发送或新建；保留的智能体快照只含名称/emoji/底色，不复制上传的头像 data URL，避免 index 被多份大头像撑大。
+- 打开/返回对话页时，`chat.js` 的 `mounted()` 负责把聊天区滚到最新一条；视图工厂执行时元素尚未插入文档，`scrollHeight` 为 0，只在那里调用 `scrollToBottom()` 会导致每次打开都停在顶部。话题消息是异步读取的，加载完成后再滚到底部；切换智能体或话题时已挂载，`renderMessages()` 会直接滚到底部。
 - 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
 - 只有上下文裁剪：`js/prompts.js::trimHumanHistory` 每次最多发送最近 30 条 / 18,000 字。
 - 发送与停止共用同一个按钮 `#chat-send`（不要重新加回单独的 `#chat-stop`）：空闲时是提交按钮（发送图标、`aria-label="发送"`），生成中变为停止按钮（`.is-stop`、实心方块图标 `stopSolid`、`aria-label="停止生成"`、`type="button"`），下方提示变为「正在生成…」；点击调用 `stopGeneration`。停止生成只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。若用户在 requestId 尚未返回时点击停止，requestId 赋值后要补发 abort。
 - 单一发送/停止按钮与输入框禁用状态由 `updateSendButton()` / `syncControls()` 统一处理。
 - 没有 API Key 时输入框禁用，顶部显示设置引导。
-- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
+- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体/话题、关闭错误提示、点击「新话题」后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。`test/e2e.js` 有进入对话页和点击新话题后焦点/直接输入的断言。
 - 确认框统一走 `Echo.confirm(message)`（`js/utilities.js`），经 preload 的 `window.echo.dialog.confirm` 同步调用主进程 `dialog.showMessageBoxSync`；标题固定 `Echo-hint`，按钮是「确定 / 取消」。不要改用 `window.confirm()`（标题无法自定义）。
 - 离开页面时 `destroy()` 中止正在进行的请求；`beforeLeave` 先确认。
 
@@ -205,7 +211,17 @@ const [agents, settings, chats] = await Promise.all([
 - `deadlineTimer`、`countdownTimer`、`sleepCancel`、`activeRequestId`；
 - `runAgents`：本场固定的两个智能体；
 - `phase`：`idle | waiting | speaking | ended`；
-- `transcript`：已完成对白；`draft`：当前流式草稿（不写入 transcript）。
+- `transcript`：已完成对白；`draft`：当前流式草稿（不写入 transcript）；
+- `currentThreadId`：当前场次在 `history` 中的 id；`starting`、`historyViewing`、`historyThread` 等用于保存和只读回放。
+
+面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。
+
+历史场次与回放：
+
+- 点开始先 `await Echo.historyStore.saveThread(...)` 创建 `status: 'running'` 的 `duet` 记录；保存失败时显示控制台错误、不安排计时器也不调用模型。若创建过程中页面被销毁，保存为 `status: 'done', finishReason: 'interrupted'`。
+- 每完成一句保存一次 `running` 进度；`finishRun` 写入 `status: 'done'`、`finishReason`（`user | time | limit | error | interrupted`）、`endedAt`、`error`。流式中未完成的草稿不保存。
+- 进程异常退出后遗留的 `running` 场次会在下次 `history.list()` 时收尾为 `interrupted`，已完成对白保留。
+- 页头 `#duet-history-open` 打开 `.history-modal`，列出 `kind: 'duet'` 的场次，可删除（需确认）。点击场次后在当前舞台只读回放：开始按钮禁用并显示「历史回放中」，`#duet-history-open` 变为「返回当前舞台」，回放期间不调用新模型请求。不要恢复成单独页面，也不要让历史场次参与新一场的上下文。
 
 开始流程：
 
@@ -257,34 +273,41 @@ const [agents, settings, chats] = await Promise.all([
 
 ### 4.2 文件
 
-默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。**Windows 完整性标签（本环境曾踩过的大坑）**：如果项目目录被标成 `Low Mandatory Level`，项目里的 `electron.exe`、`dist` 安装包和 `win-unpacked` 可执行文件会继承 Low；由它们启动的进程也会以 Low 完整性运行，表现为 AppData 写入 `EPERM`、NSIS 报 `Error writing temporary file`，并可能影响 SmartScreen。用 `icacls <路径>` 检查；把 `dist` 与 `node_modules`（含 `app-builder.exe` 等构建辅助程序）设为 Medium（`icacls <目录> /setintegritylevel "(OI)(CI)M" /T`），并用普通（Medium）权限终端构建/启动。否则 electron-builder 调用 `app-builder.exe` 时仍会以 Low 完整性运行并报 `rcedit ... Unable to commit changes`。当前项目已把这两个目录设为 Medium，并把 `.echo-data` 中的 `agents.json`、`chats.json`、`settings.json`、`secrets.json` 复制到 `%APPDATA%\echo-agents`；`.echo-data` 保留作备份。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
+默认路径由 `app.getPath('userData')` 决定（Windows 为 `%APPDATA%\echo-agents`），设置页展示实际路径。**Windows 完整性标签（本环境曾踩过的大坑）**：如果项目目录被标成 `Low Mandatory Level`，项目里的 `electron.exe`、`dist` 安装包和 `win-unpacked` 可执行文件会继承 Low；由它们启动的进程也会以 Low 完整性运行，表现为 AppData 写入 `EPERM`、NSIS 报 `Error writing temporary file`，并可能影响 SmartScreen。用 `icacls <路径>` 检查；把 `dist` 与 `node_modules`（含 `app-builder.exe` 等构建辅助程序）设为 Medium（`icacls <目录> /setintegritylevel "(OI)(CI)M" /T`），并用普通（Medium）权限终端构建/启动。否则 electron-builder 调用 `app-builder.exe` 时仍会以 Low 完整性运行并报 `rcedit ... Unable to commit changes`。当前项目已把这两个目录设为 Medium，并把 `.echo-data` 中的 `agents.json`、`settings.json`、`secrets.json` 及旧 `chats.json` 复制到 `%APPDATA%\echo-agents`；`.echo-data` 保留作备份。旧 `chats.json` 会在首次读取历史时迁入 `history/`（原文件不会自动删除）。`scripts/start.js` 在启动 Electron 前先用 Node 探测默认目录能否写入：不可写时通过 `--user-data-dir` 把 Chromium 的 userData 提前指向 `<项目>/.echo-data/` 并设置 `ECHO_USER_DATA_DIR`（AppData 能写时不覆盖），因为 crashpad/Chromium 在加载 `main.js` 之前就可能因无法创建 userData 而退出。`main.js::configureDataDirectory()` 还会在应用代码加载后再探测一次：不可写时，开发模式回退到 `<appPath>/.echo-data/`，打包版回退到 `<cwd>/.echo-data/`，再不行用临时目录；`ECHO_USER_DATA_DIR` 可显式指定目录。该探测用 try/catch 包住，探测异常不会阻塞启动。`main/store.js::writeJsonFile` 会把 `EPERM` / `EACCES` / `EROFS` 包装成包含数据目录和该环境变量的中文错误。
 
 | 文件 | 内容 |
 | --- | --- |
 | `agents.json` | Agent 数组 |
-| `chats.json` | `{ [agentId]: [{ id, role, content, createdAt }] }`，单人对白，**不截断条数** |
 | `settings.json` | `{ baseUrl, model }` |
 | `secrets.json` | `{ apiKey: { scheme, value } }` |
+| `history/index.json` | `{ version: 1, threads: [...] }`，话题/场次的轻量索引（标题、预览、消息数、时间、快照显示信息等） |
+| `history/threads/<threadId>.json` | 单个单人话题或双人场次的完整消息和场次配置 |
+| `chats.json` | 旧版单人聊天格式，**只作为首次迁移的输入**；迁移后仍保留，之后不再写入 |
 
 `main/store.js` 的规则：
 
 - 所有写入通过 `writeChain` / `serialize` 串行；先写临时文件再 rename，尝试 0o600 权限；
 - JSON 损坏时备份为 `<file>.broken-<timestamp>` 后回退；
 - Agent 保存会清洗字段（`boundedText`、头像校验、颜色校验）；
-- 删除智能体时，同时删除 `chats.json` 中对应记录；
-- `saveAgentChats` 不设数组长度上限；主进程校验每条消息（role 只能是 user/assistant，content 非空）后才写盘；
-- 单人对话每次保存都会重写整个 `chats.json`，历史特别大时性能会下降——这是当前实现的已知取舍。
+- 删除智能体只修改 `agents.json`；不删除 `history` 中的单人话题或双人场次，读历史时用快照显示智能体名称/emoji/底色；
+- `saveThread` 校验消息（单人 role 只能是 user/assistant，双人只能由本场两位 agent 发言；content 非空）；不设数组长度上限；
+- 每个话题独立保存在 `history/threads/<id>.json`，每次保存重写该话题文件并更新索引；单个话题极长时仍会重写自己的完整文件，后续可改追加日志；
+- `deleteThread` / `renameThread` 同步更新索引；删除当前话题不会影响其他话题；
+- 旧 `chats.json` 中的单人聊天在首次 `history.list()` 时迁移为 `kind: 'single'` 话题，标题取第一条用户消息；空数组不生成话题。迁移和异常场次恢复都是幂等的。旧版双人记录从未持久化，无法恢复。
 
-### 4.3 渲染层单人对白缓存
+### 4.3 渲染层历史缓存
 
-`js/chat-store.js`：
+`js/history-store.js`：
 
-- `init(value)`：启动时接收主进程返回的全部对话；
-- `load()`：返回深拷贝的当前对话缓存；
-- `saveAgent(agentId, messages)`：更新内存缓存并调用 `window.echo.chats.saveAgent(agentId, snapshot)`，返回 Promise；调用方 `chat.js` 在 `.catch` 中显示保存失败；
-- `removeAgent(agentId)`：只清渲染层缓存，磁盘删除已由主进程在删除智能体时完成。
+- `init(threads)`：启动时接收主进程返回的历史索引；不预加载所有消息；
+- `list()`：返回深拷贝的索引；
+- `getThread(id)`：按需调用 `window.echo.history.get(id)`，返回深拷贝的消息数组并缓存；
+- `saveThread(id, payload)`：先把消息快照写入内存缓存，再按话题 id 串行调用 `window.echo.history.save(id, payload)`；同一话题的旧写入不会覆盖新快照；
+- `renameThread(id, title)` / `removeThread(id)`：调用主进程并更新本地缓存/索引；
+- `refresh()`：等待写入队列清空后重新读取索引；
+- `whenIdle(id?)`：等待待写入完成，测试和“历史场次”列表使用。
 
-不要恢复 `localStorage` 存聊天记录，也不要恢复 80 条上限。
+不要把聊天消息放进 `localStorage`，也不要恢复 80 条上限。`localStorage` 只保存 `lastAgentId` / `lastThread.<agentId>` 这类导航标记和空话题草稿哨兵。
 
 ### 4.4 API Key
 
@@ -304,8 +327,11 @@ const [agents, settings, chats] = await Promise.all([
 | 删除智能体 | `echo:agents:delete` | invoke(id) → boolean |
 | 导出 | `echo:agents:export` | invoke(id) → `{ ok, filePath?, canceled?, error? }` |
 | 导入 | `echo:agents:import` | invoke() → `{ ok, agent?, filePath?, canceled?, error? }` |
-| 读取所有单人对白 | `echo:chats:get-all` | invoke → `{ [agentId]: Message[] }` |
-| 保存某个智能体的对话 | `echo:chats:save-agent` | invoke(agentId, messages) → boolean |
+| 历史索引 | `echo:history:list` | invoke → ThreadIndex[] |
+| 读取一条消息 | `echo:history:get` | invoke(id) → `{ thread, messages }` |
+| 新建/更新话题或场次 | `echo:history:save` | invoke(id, payload) → ThreadIndex |
+| 重命名话题 | `echo:history:rename` | invoke(id, title) → ThreadIndex |
+| 删除话题/场次 | `echo:history:delete` | invoke(id) → boolean |
 | 读设置 | `echo:settings:get` | invoke → SettingsView |
 | 保存设置 | `echo:settings:save` | invoke(input) → SettingsView |
 | 测试连接 | `echo:settings:test` | invoke({ apiKey?, baseUrl? }) → `{ok:true, latencyMs, modelCount}` 或 `{ok:false,error}` |
@@ -320,7 +346,7 @@ const [agents, settings, chats] = await Promise.all([
 ```js
 window.echo = {
   agents: { list, save, remove, exportFile, importFile },
-  chats: { getAll, saveAgent },
+  history: { list, get, save, rename, remove },
   settings: { get, save, test },
   ai: { start(payload, handlers) -> requestId, abort(requestId) },
   app: { openDataDir },
@@ -448,9 +474,12 @@ API 地址规范化（`main/api-url.js`）：
 
 ### 修改聊天持久化
 
-- 目前是主进程 `chats.json` 全量文件，`chat-store.js` / `chat.js` 每次调用 `saveAgent(agentId, messages)` 重写整个对象；不要恢复条数截断。
-- 若改成每智能体分文件或增量日志，保持 `Echo.chatStore` API（`init/load/saveAgent/removeAgent`）尽量兼容，并保证删除智能体时仍清理对应记录。
-- `app.js` 启动时仍要加载并 `init` 对话缓存。
+- 目前是 `history/index.json` 索引 + `history/threads/<id>.json` 每话题完整消息；`js/history-store.js` / `js/views/chat.js` 通过 `saveThread(id, payload)` 更新；不要恢复条数截断，也不要恢复 `chats.json` 作为主存储。
+- 单人话题和双人场次共用同一套历史 API。新增字段时要同时改 `main/store.js` 的索引归一化、渲染层 `history-store.js`、README 和本文件；主进程写入必须继续经 `serialize`。
+- 保存是整份消息快照、按 id 串行；不要直接让多个异步保存无序落盘，否则旧快照会覆盖新消息。
+- 旧 `chats.json` 仅作为首次迁移输入；不要删除迁移前的文件，也不要为旧版双人记录引入假恢复。
+- 删除智能体时保留历史。若未来增加“连历史一起删除”，必须显式二次确认，并清理 `history/index.json` 与对应 thread 文件。
+- `app.js` 启动时仍要加载索引并 `Echo.historyStore.init(threads)`；第一次 `history.list()` 还负责旧数据迁移和中断场次恢复。
 
 ### 修改 DeepSeek 参数
 
@@ -468,6 +497,7 @@ API 地址规范化（`main/api-url.js`）：
 - 下拉框保持原生 `<select>`，统一使用 `appearance: base-select` 和 `select::picker(select)` 的 16px 圆角浮层；`::picker-icon` 已隐藏，箭头由 `.select-wrap__chevron` 提供（双人剧场的 A/B 下拉框包在 `.cast-pick__select` 里）。设置页的模型下拉框必须仍是原生 `<select>`，不要改成自由输入或自定义 div。
 - 双人剧场舞台只镜像 B：`.spotlight--b .spotlight__tag` 固定在右上，A 的角标仍在左上，中间计时器不动；头像和文字保持正向可读，不要用 `transform: scaleX(-1)` 翻转整张人物卡。
 - 导演台的 A/B 交换按钮使用 `.swap-row` 放在两个选择框之间；「智能体 B」标签在按钮同排左侧，按钮水平居中，并与两个选择框的垂直中点对齐（B 标签不能继续占在按钮和 B 选择框之间）。
+- 按钮圆角统一使用 `--radius-button`（当前为 14px）；不要把个别按钮写死成 8px / 9px / 999px / 50% 等不同值。颜色圆点 `.swatch` 是有意保留的圆形，不算普通按钮。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -483,9 +513,10 @@ API 地址规范化（`main/api-url.js`）：
 
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
 - 设置保存、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
-- 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
-- 单人对话：流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
-- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；
+- 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
+- 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；
+- 旧版 `chats.json` 首次启动迁移为单人话题（标题/消息/快照正确，原文件保留）；异常退出遗留的 `running` 双人场次在重启时标记为 `interrupted`，已有对白保留；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
 - 应用重启后智能体数据仍在；导出 JSON 的 `generator` 是 `Echo智能体`。
@@ -495,9 +526,9 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 和含中文的临时目录后，均已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从含中文路径启动。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；NSIS 安装包尚未在全新系统上实际安装/卸载验证。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（Electron 43.10.1，约 88 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录、`window.Echo` / `window.echo.history` 与四个导航入口正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
 
-Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.1.0.appx`（约 133.6 MB，未签名，zip 与 AppX 清单检查通过；`Identity Name=vilotime.Echo`、Publisher 与 Partner Center 一致、版本 `0.1.0.0`、已包含 `runFullTrust` 和四个图标）。AppX 通过 `makeappx.exe unpack` 验证，内置程序仍为 `Echo智能体.exe`。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（约 127.4 MiB / 133.6 MB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
 
 仍未验证：
 
@@ -506,15 +537,15 @@ Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.1.0.
 - NSIS 安装包的真实安装/卸载、SmartScreen 提示，以及 macOS DMG、Linux AppImage 的打包和运行；
 - 不带 `--no-sandbox` 的标准桌面启动（受控环境会崩溃，需要在普通用户环境确认）；
 - 双人计时器在窗口最小化 / 系统休眠下的行为；
-- 真实大体积数据（非常大的 `chats.json`、200,000 字语料 + 30 条上下文）下的性能。
+- 真实大体积数据（非常大的单个历史话题文件、200,000 字语料 + 30 条上下文）下的性能。
 
 ## 12. 已知缺口 / 下一步
 
-1. 在干净/普通 Windows 环境验证 `dist/Echo智能体 Setup 0.1.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动。
-2. 增加双人剧场的对白持久化 / 导出。
-3. 增加单人对白历史列表、搜索、文本导出（当前只有当前对话，清空即空）。
-4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。上传 `dist/EchoAgent-0.1.0.appx` 到 Partner Center 完成商店认证，并由真实 Windows 安装/启动验证。
-5. 性能：对白特别长时 `chats.json` 全量重写会变慢，可改分文件或追加日志。
+1. 在干净/普通 Windows 环境验证 `dist/Echo智能体 Setup 0.2.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动。
+2. 增加双人剧场的文本导出；目前场次已保存并可在应用内只读回放，但还不能导出为文件。
+3. 增加跨智能体/双人场次的历史搜索与文本导出；目前已有按智能体分组的单人话题列表和双人场次列表。
+4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。上传 `dist/EchoAgent-0.2.0.appx` 到 Partner Center 完成商店认证，并由真实 Windows 安装/启动验证。
+5. 性能：单个话题特别长时，每次保存仍会重写该话题的完整文件；可改追加日志或分段存储。
 6. 可选：把单人对话发送给模型的上下文条数提升，但需关注 DeepSeek 上下文限制和成本。
 7. 如果最终需要鸿蒙原生运行：当前工程只有桌面 Electron 主进程，需要 ArkWeb/ArkUI 迁移或兼容容器；渲染层是原生 HTML/CSS/JS，相对容易复用。
 8. 已有端到端测试：`npm run test:e2e`（`test/e2e.js`、`test/e2e-extra.js`，使用真实 Electron 与本地 mock DeepSeek，测试依赖只在 devDependencies，不进生产包）。仍可补充纯函数单测（可用 Node 内置 `node:test`）：`main/api-url.js`、`main/deepseek.js` 的 SSE 解析、`js/prompts.js` 的裁剪/转义最适合先写。

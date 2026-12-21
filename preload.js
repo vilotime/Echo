@@ -12,8 +12,11 @@ const CHANNELS = {
   agentsDelete: 'echo:agents:delete',
   agentsExport: 'echo:agents:export',
   agentsImport: 'echo:agents:import',
-  chatsGetAll: 'echo:chats:get-all',
-  chatsSaveAgent: 'echo:chats:save-agent',
+  historyList: 'echo:history:list',
+  historyGet: 'echo:history:get',
+  historySave: 'echo:history:save',
+  historyRename: 'echo:history:rename',
+  historyDelete: 'echo:history:delete',
   settingsGet: 'echo:settings:get',
   settingsSave: 'echo:settings:save',
   settingsTest: 'echo:settings:test',
@@ -104,10 +107,12 @@ const api = {
     exportFile: (id) => ipcRenderer.invoke(CHANNELS.agentsExport, id),
     importFile: () => ipcRenderer.invoke(CHANNELS.agentsImport)
   },
-  chats: {
-    getAll: () => ipcRenderer.invoke(CHANNELS.chatsGetAll),
-    saveAgent: (agentId, messages) =>
-      ipcRenderer.invoke(CHANNELS.chatsSaveAgent, agentId, messages)
+  history: {
+    list: () => ipcRenderer.invoke(CHANNELS.historyList),
+    get: (id) => ipcRenderer.invoke(CHANNELS.historyGet, id),
+    save: (id, payload) => ipcRenderer.invoke(CHANNELS.historySave, id, payload),
+    rename: (id, title) => ipcRenderer.invoke(CHANNELS.historyRename, id, title),
+    remove: (id) => ipcRenderer.invoke(CHANNELS.historyDelete, id)
   },
   settings: {
     get: () => ipcRenderer.invoke(CHANNELS.settingsGet),

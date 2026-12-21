@@ -6,7 +6,7 @@
 
   const MAX_TURNS = 80
 
-  function pageHead() {
+  function pageHead(showHistory) {
     return (
       '<header class="page-head page-head--compact">' +
       '  <div>' +
@@ -14,6 +14,13 @@
       '    <h1>看两个自己对话</h1>' +
       '    <p class="page-desc">选择两位智能体，设好时长和发言间隔，然后退后一步，看他们即兴对谈。</p>' +
       '  </div>' +
+      (showHistory
+        ? '<div class="page-actions">' +
+          '<button class="btn btn-ghost btn-small" type="button" id="duet-history-open">' +
+          Echo.icon('history', 15) +
+          '<span>历史场次</span></button>' +
+          '</div>'
+        : '') +
       '</header>'
     )
   }
@@ -48,9 +55,12 @@
     const element = document.createElement('div')
     element.className = 'page page--duet'
     const allAgents = ctx.agents.slice()
+    const hasDuetHistory = Echo.historyStore
+      .list()
+      .some((thread) => thread.kind === 'duet')
 
-    if (!allAgents.length) {
-      element.innerHTML = pageHead() + emptyAgentsPage()
+    if (!allAgents.length && !hasDuetHistory) {
+      element.innerHTML = pageHead(false) + emptyAgentsPage()
       const createButton = element.querySelector('#duet-empty-create')
       createButton.addEventListener('click', () => {
         if (typeof ctx.openAgentCreator === 'function') {
@@ -64,9 +74,9 @@
 
     element.classList.add('page--stage')
     element.innerHTML =
-      pageHead() +
-      '<div class="duet-layout">' +
-      '  <aside class="duet-console panel">' +
+      pageHead(true) +
+      '<div class="duet-layout panel">' +
+      '  <aside class="duet-console">' +
       '    <div class="console-head">' +
       '      <p class="eyebrow">DIRECTOR</p>' +
       '      <h2>导演台</h2>' +
@@ -122,7 +132,7 @@
       '    </div>' +
       '    <p class="console-footnote">对谈内容会发送给 DeepSeek API。设定的时长与间隔只在本机计时。</p>' +
       '  </aside>' +
-      '  <section class="theater panel">' +
+      '  <section class="theater">' +
       '    <div class="duet-stage" id="duet-stage"></div>' +
       '    <div class="duet-summary" id="duet-summary" hidden></div>' +
       '    <div class="duet-transcript" id="duet-transcript" tabindex="0"></div>' +
@@ -141,8 +151,9 @@
     const stageEl = element.querySelector('#duet-stage')
     const summaryEl = element.querySelector('#duet-summary')
     const transcriptEl = element.querySelector('#duet-transcript')
+    const historyButton = element.querySelector('#duet-history-open')
 
-    let selectedA = allAgents[0].id
+    let selectedA = allAgents[0] ? allAgents[0].id : ''
     let selectedB = allAgents.length > 1 ? allAgents[1].id : ''
 
     let runStatus = 'idle' // idle | running | done
@@ -155,6 +166,17 @@
     let runError = ''
     let finishReason = null
     let consoleError = ''
+    let recordError = ''
+    let currentThreadId = ''
+    let starting = false
+    let historyViewing = false
+    let historyThread = null
+    let historySnapshot = null
+    let historyOverlay = null
+    let historyOverlayKeydown = null
+    let historyPreviousFocus = null
+    let historyOpening = false
+    let viewDestroyed = false
 
     let runToken = 0
     let finishedForToken = -1
@@ -227,23 +249,35 @@
 
     function renderConsoleAlert() {
       const parts = []
-      if (!ctx.settings.hasApiKey) {
+      if (historyViewing) {
         parts.push(
-          '<div class="inline-banner inline-banner--warn">' +
-            Echo.icon('key', 16) +
-            '<span>还没有配置 DeepSeek API Key。</span>' +
-            '<button class="text-btn" type="button" data-console-action="settings">去设置</button>' +
+          '<div class="inline-banner inline-banner--info">' +
+            Echo.icon('history', 16) +
+            '<span>正在查看历史场次：' +
+            Echo.escapeHtml(historyThread ? historyThread.title : '') +
+            '</span>' +
+            '<button class="text-btn" type="button" data-console-action="history-back">返回当前舞台</button>' +
             '</div>'
         )
-      }
-      if (!selectedPairIsReady()) {
-        parts.push(
-          '<div class="inline-banner inline-banner--warn">' +
-            Echo.icon('agents', 16) +
-            '<span>双人剧场需要两位不同的智能体，还差一位。</span>' +
-            '<button class="text-btn" type="button" data-console-action="create">去创建</button>' +
-            '</div>'
-        )
+      } else {
+        if (!ctx.settings.hasApiKey) {
+          parts.push(
+            '<div class="inline-banner inline-banner--warn">' +
+              Echo.icon('key', 16) +
+              '<span>还没有配置 DeepSeek API Key。</span>' +
+              '<button class="text-btn" type="button" data-console-action="settings">去设置</button>' +
+              '</div>'
+          )
+        }
+        if (!selectedPairIsReady()) {
+          parts.push(
+            '<div class="inline-banner inline-banner--warn">' +
+              Echo.icon('agents', 16) +
+              '<span>双人剧场需要两位不同的智能体，还差一位。</span>' +
+              '<button class="text-btn" type="button" data-console-action="create">去创建</button>' +
+              '</div>'
+          )
+        }
       }
       if (consoleError) {
         parts.push(
@@ -252,35 +286,64 @@
             '</span></div>'
         )
       }
+      if (recordError) {
+        parts.push(
+          '<div class="inline-error"><span>' +
+            Echo.escapeHtml(recordError) +
+            '</span></div>'
+        )
+      }
       consoleAlert.hidden = parts.length === 0
       consoleAlert.innerHTML = parts.join('')
     }
 
+    function updateHistoryButton() {
+      if (!historyButton) return
+      historyButton.disabled =
+        Boolean(starting) || runStatus === 'running' || viewDestroyed
+      historyButton.innerHTML =
+        Echo.icon(historyViewing ? 'refresh' : 'history', 15) +
+        '<span>' +
+        (historyViewing ? '返回当前舞台' : '历史场次') +
+        '</span>'
+    }
+
     function updateConsole() {
       const running = runStatus === 'running'
+      const locked = running || Boolean(starting) || historyViewing
       const hasKey = Boolean(ctx.settings.hasApiKey)
       const pairReady = selectedPairIsReady()
 
-      aSelect.disabled = running
-      bSelect.disabled = running
-      swapButton.disabled = running || !selectedB
-      topicInput.disabled = running
-      durationInput.disabled = running
-      intervalInput.disabled = running
+      aSelect.disabled = locked
+      bSelect.disabled = locked
+      swapButton.disabled = locked || !selectedB
+      topicInput.disabled = locked
+      durationInput.disabled = locked
+      intervalInput.disabled = locked
 
       startButton.hidden = running
       stopButton.hidden = !running
-      startButton.disabled = !hasKey || !pairReady
+      startButton.disabled =
+        historyViewing || Boolean(starting) || !hasKey || !pairReady
       const label = startButton.querySelector('span')
-      if (label) label.textContent = runStatus === 'done' ? '再开一场' : '开始对谈'
+      if (label) {
+        label.textContent = historyViewing
+          ? '历史回放中'
+          : starting
+            ? '正在准备…'
+            : runStatus === 'done'
+              ? '再开一场'
+              : '开始对谈'
+      }
 
+      updateHistoryButton()
       renderConsoleAlert()
     }
 
     function onConfigChanged() {
       consoleError = ''
       updateConsole()
-      if (runStatus === 'idle') renderStage()
+      if (runStatus === 'idle' && !historyViewing) renderStage()
     }
 
     aSelect.addEventListener('change', () => {
@@ -327,6 +390,10 @@
       const button = event.target.closest('[data-console-action]')
       if (!button) return
       const action = button.getAttribute('data-console-action')
+      if (action === 'history-back') {
+        exitHistory()
+        return
+      }
       if (action === 'settings') ctx.navigate('settings')
       if (action === 'create') {
         if (typeof ctx.openAgentCreator === 'function') {
@@ -382,6 +449,7 @@
       if (finishReason === 'user') return '已提前结束'
       if (finishReason === 'limit') return '达到轮次上限'
       if (finishReason === 'error') return '生成中断'
+      if (finishReason === 'interrupted') return '上次已中断'
       return '已结束'
     }
 
@@ -414,7 +482,10 @@
             label = '在听'
           }
         } else {
-          label = finishReason === 'error' ? '已中断' : '已收场'
+          label =
+            finishReason === 'error' || finishReason === 'interrupted'
+              ? '已中断'
+              : '已收场'
           root.classList.add('is-done')
         }
         statusEl.textContent = label
@@ -471,6 +542,8 @@
         message = '已达到单场 ' + MAX_TURNS + ' 轮上限，对谈自动结束。'
       } else if (finishReason === 'error') {
         message = runError || '生成中断，对谈已结束。'
+      } else if (finishReason === 'interrupted') {
+        message = '上次对谈没有正常结束，已完成的对白已保留。'
       } else {
         message = '对谈结束。'
       }
@@ -479,6 +552,340 @@
         'duet-summary' +
         (finishReason === 'error' ? ' duet-summary--error' : '')
       summaryEl.textContent = message
+    }
+
+    /* -------------------------- 历史场次 -------------------------- */
+
+    function historyStatusText(thread) {
+      if (!thread) return ''
+      if (thread.status === 'running') return '进行中'
+      if (thread.finishReason === 'time') return '时间到'
+      if (thread.finishReason === 'user') return '提前结束'
+      if (thread.finishReason === 'limit') return '达到轮次上限'
+      if (thread.finishReason === 'error') return '生成中断'
+      if (thread.finishReason === 'interrupted') return '已中断'
+      return '已结束'
+    }
+
+    function historyTimeText(value) {
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return ''
+      return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    }
+
+    function historyItemMarkup(thread) {
+      const names = (thread.agents || [])
+        .map((agent) => agent.name)
+        .filter(Boolean)
+        .join(' × ')
+      return (
+        '<div class="history-item">' +
+        '<button class="history-item__main" type="button" data-history-open="' +
+        Echo.escapeHtml(thread.id) +
+        '">' +
+        '<strong class="history-item__title">' +
+        Echo.escapeHtml(thread.title) +
+        '</strong>' +
+        '<span class="history-item__meta">' +
+        Echo.escapeHtml(names || '双人场次') +
+        ' · ' +
+        Echo.escapeHtml(historyStatusText(thread)) +
+        ' · ' +
+        Echo.escapeHtml(historyTimeText(thread.updatedAt)) +
+        ' · ' +
+        thread.messageCount +
+        ' 句</span>' +
+        (thread.preview
+          ? '<span class="history-item__preview">' +
+            Echo.escapeHtml(thread.preview) +
+            '</span>'
+          : '') +
+        '</button>' +
+        '<button class="icon-btn history-item__delete" type="button" data-history-delete="' +
+        Echo.escapeHtml(thread.id) +
+        '" title="删除场次" aria-label="删除场次">' +
+        Echo.icon('trash', 15) +
+        '</button>' +
+        '</div>'
+      )
+    }
+
+    function resolveHistoryAgents(thread) {
+      const snapshots = Array.isArray(thread.agents) ? thread.agents : []
+      return [0, 1].map((index) => {
+        const snapshot = snapshots[index]
+        if (!snapshot) return null
+        const live = findAgent(snapshot.id)
+        return live || { ...snapshot, deleted: true }
+      })
+    }
+
+    function captureDisplayState() {
+      return {
+        runStatus,
+        phase,
+        runAgents: runAgents ? runAgents.slice() : null,
+        transcript: transcript.slice(),
+        draft: draft ? { ...draft } : null,
+        currentSpeakerId,
+        turnCount,
+        runError,
+        finishReason,
+        remainingMs,
+        endAt,
+        consoleError,
+        recordError
+      }
+    }
+
+    function restoreDisplayState(snapshot) {
+      runStatus = snapshot ? snapshot.runStatus : 'idle'
+      phase = snapshot ? snapshot.phase : 'idle'
+      runAgents = snapshot ? snapshot.runAgents : null
+      transcript = snapshot ? snapshot.transcript : []
+      draft = snapshot ? snapshot.draft : null
+      currentSpeakerId = snapshot ? snapshot.currentSpeakerId : null
+      turnCount = snapshot ? snapshot.turnCount : 0
+      runError = snapshot ? snapshot.runError : ''
+      finishReason = snapshot ? snapshot.finishReason : null
+      remainingMs = snapshot ? snapshot.remainingMs : 0
+      endAt = snapshot ? snapshot.endAt : 0
+      consoleError = snapshot ? snapshot.consoleError : ''
+      recordError = snapshot ? snapshot.recordError : ''
+    }
+
+    function closeHistoryModal() {
+      if (historyOverlayKeydown) {
+        document.removeEventListener('keydown', historyOverlayKeydown)
+        historyOverlayKeydown = null
+      }
+      if (historyOverlay) {
+        historyOverlay.remove()
+        historyOverlay = null
+      }
+      const appShell = document.querySelector('.app-shell')
+      if (appShell) appShell.inert = false
+      const previousFocus = historyPreviousFocus
+      historyPreviousFocus = null
+      if (previousFocus && previousFocus.isConnected) {
+        try {
+          previousFocus.focus()
+        } catch {
+          // 忽略恢复焦点失败。
+        }
+      }
+    }
+
+    async function openHistoryPicker() {
+      if (
+        viewDestroyed ||
+        starting ||
+        runStatus === 'running' ||
+        historyOverlay ||
+        historyOpening
+      ) {
+        return
+      }
+
+      historyOpening = true
+      try {
+        await Echo.historyStore.refresh()
+      } catch (error) {
+        historyOpening = false
+        Echo.toast('读取历史场次失败：' + Echo.errorMessage(error), 'error')
+        return
+      }
+      historyOpening = false
+      if (viewDestroyed) return
+
+      const modalRoot = document.getElementById('modal-root')
+      if (!modalRoot) return
+      const entries = Echo.historyStore
+        .list()
+        .filter((thread) => thread.kind === 'duet')
+      const body = entries.length
+        ? '<div class="history-list">' +
+          entries.map(historyItemMarkup).join('') +
+          '</div>'
+        : '<div class="history-empty">还没有保存的双人场次。每次对谈结束都会自动保存到这里。</div>'
+      const overlay = document.createElement('div')
+      overlay.className = 'modal-backdrop'
+      overlay.innerHTML =
+        '<section class="modal history-modal" role="dialog" aria-modal="true" aria-labelledby="duet-history-title">' +
+        '  <header class="modal-head">' +
+        '    <div>' +
+        '      <p class="eyebrow">ARCHIVE</p>' +
+        '      <h2 id="duet-history-title">历史场次</h2>' +
+        '    </div>' +
+        '    <button class="icon-btn" type="button" data-history-close aria-label="关闭">' +
+        Echo.icon('close') +
+        '    </button>' +
+        '  </header>' +
+        '  <div class="modal-body history-body">' +
+        body +
+        '  </div>' +
+        '  <footer class="modal-foot">' +
+        '    <p class="hint">历史场次只读回放，不会恢复计时器。</p>' +
+        '    <div class="modal-foot__actions">' +
+        '      <button class="btn btn-ghost" type="button" data-history-close>关闭</button>' +
+        '    </div>' +
+        '  </footer>' +
+        '</section>'
+
+      historyPreviousFocus = document.activeElement
+      historyOverlay = overlay
+      modalRoot.appendChild(overlay)
+      const appShell = document.querySelector('.app-shell')
+      if (appShell) appShell.inert = true
+
+      async function openEntry(button) {
+        const id = button.getAttribute('data-history-open')
+        if (!id || button.disabled) return
+        button.disabled = true
+        try {
+          const thread = Echo.historyStore
+            .list()
+            .find((item) => item.id === id && item.kind === 'duet')
+          const messages = await Echo.historyStore.getThread(id)
+          if (viewDestroyed) return
+          closeHistoryModal()
+          enterHistory(thread, messages)
+        } catch (error) {
+          button.disabled = false
+          Echo.toast('打开历史场次失败：' + Echo.errorMessage(error), 'error')
+        }
+      }
+
+      async function deleteEntry(button) {
+        const id = button.getAttribute('data-history-delete')
+        if (!id || button.disabled) return
+        const thread = Echo.historyStore
+          .list()
+          .find((item) => item.id === id && item.kind === 'duet')
+        if (!thread) return
+        const confirmed = Echo.confirm(
+          '删除历史场次「' +
+            thread.title +
+            '」？\n\n这会删除本机保存的这场对白，无法恢复。'
+        )
+        if (!confirmed) return
+        button.disabled = true
+        try {
+          const removed = await Echo.historyStore.removeThread(id)
+          if (viewDestroyed) return
+          if (!removed) {
+            button.disabled = false
+            Echo.toast('这场历史记录已经不存在了。', 'error')
+            return
+          }
+          if (currentThreadId === id) currentThreadId = ''
+          closeHistoryModal()
+          await openHistoryPicker()
+        } catch (error) {
+          button.disabled = false
+          Echo.toast('删除历史场次失败：' + Echo.errorMessage(error), 'error')
+        }
+      }
+
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) {
+          closeHistoryModal()
+          return
+        }
+        if (event.target.closest('[data-history-close]')) {
+          closeHistoryModal()
+          return
+        }
+        const deleteButton = event.target.closest('[data-history-delete]')
+        if (deleteButton) {
+          void deleteEntry(deleteButton)
+          return
+        }
+        const openButton = event.target.closest('[data-history-open]')
+        if (openButton) void openEntry(openButton)
+      })
+
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          closeHistoryModal()
+        }
+      }
+      historyOverlayKeydown = onKeyDown
+      document.addEventListener('keydown', onKeyDown)
+
+      const closeButton = overlay.querySelector('[data-history-close]')
+      if (closeButton) closeButton.focus()
+    }
+
+    function enterHistory(thread, messages) {
+      if (!thread || starting || runStatus === 'running') return
+      closeHistoryModal()
+      if (!historyViewing) historySnapshot = captureDisplayState()
+      historyViewing = true
+      historyThread = thread
+
+      const pair = resolveHistoryAgents(thread)
+      runAgents = [pair[0] || null, pair[1] || null]
+      transcript = messages.slice()
+      draft = null
+      currentSpeakerId = null
+      turnCount = messages.length
+      runError = thread.error || ''
+      finishReason = thread.finishReason || null
+      remainingMs = 0
+      endAt = 0
+      consoleError = ''
+      recordError = ''
+      runStatus = 'done'
+      phase = 'ended'
+
+      renderStage()
+      renderTranscript()
+      renderSummary()
+      updateConsole()
+    }
+
+    function exitHistory() {
+      if (!historyViewing) return
+      const snapshot = historySnapshot
+      historySnapshot = null
+      historyViewing = false
+      historyThread = null
+      restoreDisplayState(snapshot)
+      renderStage()
+      renderTranscript()
+      renderSummary()
+      updateConsole()
+    }
+
+    function persistDuetProgress(extra) {
+      if (!currentThreadId || historyViewing) return Promise.resolve()
+      const threadId = currentThreadId
+      const snapshot = transcript.slice()
+      return Echo.historyStore
+        .saveThread(
+          threadId,
+          Object.assign({ kind: 'duet', messages: snapshot }, extra)
+        )
+        .then(() => {
+          if (viewDestroyed || !recordError) return
+          recordError = ''
+          renderConsoleAlert()
+        })
+        .catch((error) => {
+          if (viewDestroyed) return
+          recordError =
+            '历史场次保存失败：' + Echo.errorMessage(error) +
+            '。请检查本机数据目录是否可写。'
+          renderConsoleAlert()
+        })
     }
 
     /* -------------------------- 对白区域 -------------------------- */
@@ -644,6 +1051,12 @@
       renderStage()
       renderSummary()
       updateConsole()
+      void persistDuetProgress({
+        status: 'done',
+        finishReason: reason,
+        endedAt: new Date().toISOString(),
+        error: runError
+      })
     }
 
     function requestDraft(token, agent, messages, leftMs) {
@@ -787,13 +1200,15 @@
         turn += 1
         renderTranscript()
         renderStage()
+        void persistDuetProgress({ status: 'running' })
       }
     }
 
-    function startDuet() {
-      if (runStatus === 'running') return
+    async function startDuet() {
+      if (runStatus === 'running' || starting || historyViewing) return
 
       consoleError = ''
+      recordError = ''
       if (!ctx.settings.hasApiKey) {
         consoleError = '请先配置 DeepSeek API Key。'
         renderConsoleAlert()
@@ -834,11 +1249,52 @@
       const durationMs = durationMin * 60 * 1000
       const intervalMs = intervalSec * 1000
 
+      starting = true
+      consoleError = ''
+      recordError = ''
+      updateConsole()
+
+      const threadId = Echo.createId('thr')
+      try {
+        await Echo.historyStore.saveThread(threadId, {
+          kind: 'duet',
+          agentIds: [pair[0].id, pair[1].id],
+          scenario,
+          durationMinutes: durationMin,
+          intervalSeconds: intervalSec,
+          status: 'running',
+          messages: []
+        })
+      } catch (error) {
+        starting = false
+        if (viewDestroyed) return
+        consoleError = '创建历史场次失败：' + Echo.errorMessage(error)
+        updateConsole()
+        return
+      }
+
+      if (viewDestroyed) {
+        await Echo.historyStore
+          .saveThread(threadId, {
+            kind: 'duet',
+            messages: [],
+            status: 'done',
+            finishReason: 'interrupted',
+            endedAt: new Date().toISOString()
+          })
+          .catch(() => undefined)
+        return
+      }
+
+      starting = false
+      currentThreadId = threadId
+      consoleError = ''
+      recordError = ''
+
       runToken += 1
       const token = runToken
       finishedForToken = -1
       stopRequested = false
-      consoleError = ''
 
       runAgents = [pair[0], pair[1]]
       transcript = []
@@ -878,6 +1334,15 @@
       if (runStatus !== 'running') return
       finishRun(runToken, 'user')
     })
+    if (historyButton) {
+      historyButton.addEventListener('click', () => {
+        if (historyViewing) {
+          exitHistory()
+          return
+        }
+        void openHistoryPicker()
+      })
+    }
 
     refreshSelectOptions()
     updateConsole()
@@ -893,8 +1358,13 @@
         )
       },
       destroy() {
+        if (runStatus === 'running') {
+          finishRun(runToken, 'user')
+        }
+        viewDestroyed = true
         runToken += 1
         stopRequested = true
+        closeHistoryModal()
         if (deadlineTimer) window.clearTimeout(deadlineTimer)
         if (countdownTimer) window.clearInterval(countdownTimer)
         deadlineTimer = null

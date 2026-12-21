@@ -98,7 +98,7 @@
       '        </li>' +
       '        <li>' +
       Echo.icon('chat', 16) +
-      '<span>单人对话保存在本机 chats.json，应用不设保存条数上限。</span>' +
+      '<span>单人话题和双人场次保存在本机 history 目录，每个记录单独一个文件，消息条数不设上限。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('shield', 16) +
@@ -120,7 +120,7 @@
       '      <button class="btn btn-ghost btn-small" type="button" id="settings-open-dir">' +
       Echo.icon('folder', 15) +
       '打开数据目录</button>' +
-      '      <p class="hint">agents.json、chats.json、settings.json、secrets.json 都在这里。删除前请先退出应用并备份。</p>' +
+      '      <p class="hint">agents.json、settings.json、secrets.json，以及 history/index.json 和 history/threads/ 都在这里。删除前请先退出应用并备份。</p>' +
       '    </section>' +
       '  </div>' +
       '</div>'

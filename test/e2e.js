@@ -42,6 +42,20 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'))
 }
 
+function historyIndex() {
+  return readJson(path.join(dataDir, 'history', 'index.json'))
+}
+
+function readThreadDocument(id) {
+  return readJson(path.join(dataDir, 'history', 'threads', id + '.json'))
+}
+
+function singleThreadsFor(agentId) {
+  return historyIndex().threads.filter(
+    (thread) => thread.kind === 'single' && thread.agentId === agentId
+  )
+}
+
 async function waitFor(predicate, description, timeout = 10000, interval = 100) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
@@ -141,7 +155,7 @@ async function main() {
       assert.equal(info.title, 'Echo智能体 · 单人对话')
       assert.equal(info.brandName, 'Echo智能体')
       assert.equal(info.hasEcho, true)
-      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'chats', 'dialog', 'settings'])
+      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'dialog', 'history', 'settings'])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
       assert.equal(info.requireType, 'undefined')
       assert.equal(info.processType, 'undefined')
@@ -344,6 +358,52 @@ async function main() {
         false,
         '对话页不应再显示语料字数'
       )
+      const chatColumns = await page.evaluate(() => {
+        const agent = document.querySelector('.agent-rail').getBoundingClientRect()
+        const topics = document.querySelector('.topic-rail').getBoundingClientRect()
+        const chat = document.querySelector('.chat-panel').getBoundingClientRect()
+        return {
+          agentRight: agent.right,
+          topicLeft: topics.left,
+          topicRight: topics.right,
+          chatLeft: chat.left,
+          agentCount: document.getElementById('chat-agent-count').textContent,
+          topicCount: document.getElementById('chat-topic-count').textContent,
+          layoutPanel: document.querySelector('.chat-layout').classList.contains('panel'),
+          innerPanels: document.querySelectorAll('.chat-layout > .panel').length,
+          columnGap: getComputedStyle(document.querySelector('.chat-layout')).columnGap
+        }
+      })
+      assert.ok(
+        chatColumns.topicLeft >= chatColumns.agentRight - 1,
+        '智能体列应在话题列左侧'
+      )
+      assert.ok(
+        chatColumns.chatLeft >= chatColumns.topicRight - 1,
+        '聊天列应在话题列右侧'
+      )
+      assert.equal(chatColumns.agentCount, '2')
+      assert.equal(chatColumns.topicCount, '0')
+      assert.equal(chatColumns.layoutPanel, true, '三栏应共用同一个面板')
+      assert.equal(chatColumns.innerPanels, 0, '三栏内部不应再各自包成独立 panel')
+      assert.equal(chatColumns.columnGap, '0px', '合并后面板之间不应留空隙')
+      const buttonRadii = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll('button')).map((button) => ({
+          label:
+            button.getAttribute('aria-label') ||
+            button.textContent.trim().slice(0, 20) ||
+            button.className,
+          radius: getComputedStyle(button).borderRadius
+        }))
+      })
+      assert.ok(buttonRadii.length >= 5)
+      for (const target of buttonRadii) {
+        assert.equal(
+          target.radius,
+          '14px',
+          target.label + ' 应使用统一的按钮圆角'
+        )
+      }
       // 空输入框也必须完整容纳一行文字，不能出现内部滚动条。
       await page.waitForFunction(
         () => {
@@ -374,15 +434,24 @@ async function main() {
       const reply = await page.textContent('.msg--assistant .bubble')
       assert.match(reply, /这是第\d+条测试回复，收到啦。/)
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
-      await waitFor(async () => {
-        const chats = await fsp.readFile(path.join(dataDir, 'chats.json'), 'utf8').catch(() => '')
-        return chats.includes(agentId) && chats.includes('收到啦')
-      }, 'chats.json 写入回复')
-      const chats = readJson(path.join(dataDir, 'chats.json'))
-      assert.equal(chats[agentId].length, 2)
-      assert.equal(chats[agentId][0].role, 'user')
-      assert.equal(chats[agentId][1].role, 'assistant')
-      assert.equal(chats[agentId][0].content, '你好，测试一下')
+      await waitFor(
+        () => singleThreadsFor(agentId).some((thread) => thread.messageCount >= 2),
+        '历史话题写入回复'
+      )
+      const thread = singleThreadsFor(agentId).find(
+        (item) => item.messageCount >= 2
+      )
+      assert.ok(thread)
+      assert.equal(thread.title, '你好，测试一下')
+      const document = readThreadDocument(thread.id)
+      assert.equal(document.messages.length, 2)
+      assert.equal(document.messages[0].role, 'user')
+      assert.equal(document.messages[1].role, 'assistant')
+      assert.equal(document.messages[0].content, '你好，测试一下')
+      assert.ok(
+        await page.locator('.topic-pick__main', { hasText: '你好，测试一下' }).count(),
+        '新话题应出现在左侧话题列表'
+      )
 
       const state = await (await fetch(baseUrl + '/__state')).json()
       const lastRequest = state.requests.filter((item) => item.mode === 'chat').pop()
@@ -437,12 +506,15 @@ async function main() {
       assert.equal(await page.isVisible('#chat-error'), false)
 
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
-      await waitFor(async () => {
-        const chats = await fsp.readFile(path.join(dataDir, 'chats.json'), 'utf8').catch(() => '')
-        return chats.includes('这次请慢慢说') && chats.includes(partial.slice(0, 2))
-      }, '部分回复保存到 chats.json')
-      const chats = readJson(path.join(dataDir, 'chats.json'))
-      assert.equal(chats[agentId][chats[agentId].length - 1].content, partial)
+      await waitFor(() => {
+        const thread = singleThreadsFor(agentId).find(
+          (item) => item.title === '你好，测试一下'
+        )
+        if (!thread) return false
+        const document = readThreadDocument(thread.id)
+        const last = document.messages[document.messages.length - 1]
+        return Boolean(last && last.content === partial)
+      }, '部分回复保存到历史话题')
       await control(mock, 'normal')
     })
 
@@ -472,23 +544,133 @@ async function main() {
       await control(mock, 'normal')
     })
 
-    await step('单人对话：新对话清空当前记录', async () => {
-      await page.click('[data-action="clear-chat"]')
-      await page.waitForSelector('.chat-empty')
+    await step('单人对话：新话题保留旧话题并可切换', async () => {
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
-      await waitFor(async () => {
-        const chats = readJson(path.join(dataDir, 'chats.json'))
-        return Array.isArray(chats[agentId]) && chats[agentId].length === 0
-      }, 'chats.json 清空')
-      // 确认对话框关闭后，焦点必须回到输入框，可以直接继续输入。
+      const oldThread = singleThreadsFor(agentId).find(
+        (thread) => thread.title === '你好，测试一下'
+      )
+      assert.ok(oldThread)
+      const oldCount = readThreadDocument(oldThread.id).messages.length
+
+      await page.click('#chat-new-topic')
+      await page.waitForSelector('.page--chat .chat-empty')
+      assert.equal(
+        singleThreadsFor(agentId).length,
+        1,
+        '只点击新话题不应删除旧话题，也不应立即写入空记录'
+      )
       await page.waitForFunction(
         () => document.activeElement && document.activeElement.id === 'chat-input',
         null,
         { timeout: 3000 }
       )
-      await page.keyboard.type('新对话后还能输入')
-      assert.equal(await page.inputValue('#chat-input'), '新对话后还能输入')
-      await page.fill('#chat-input', '')
+      await page.keyboard.type('新话题后还能输入')
+      assert.equal(await page.inputValue('#chat-input'), '新话题后还能输入')
+      await page.fill('#chat-input', '第二段话题')
+      await page.click('#chat-send')
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('.msg--streaming') &&
+          document.querySelectorAll('.msg--assistant').length === 1
+      )
+      await waitFor(
+        () => singleThreadsFor(agentId).length >= 2,
+        '第二段话题写入历史'
+      )
+      await waitFor(
+        () => {
+          const candidate = singleThreadsFor(agentId).find(
+            (thread) => thread.id !== oldThread.id
+          )
+          return Boolean(candidate && candidate.messageCount >= 2)
+        },
+        '第二段话题的回复写入历史'
+      )
+      const newThread = singleThreadsFor(agentId).find(
+        (thread) => thread.id !== oldThread.id
+      )
+      assert.ok(newThread)
+      assert.equal(newThread.title, '第二段话题')
+      assert.equal(readThreadDocument(newThread.id).messages.length, 2)
+      await page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('.topic-pick__title')).some(
+            (node) => node.textContent === '第二段话题'
+          ),
+        null,
+        { timeout: 3000 }
+      )
+      const oldDocument = readThreadDocument(oldThread.id)
+      assert.equal(oldDocument.messages.length, oldCount)
+      assert.equal(oldDocument.messages[0].content, '你好，测试一下')
+
+      await page
+        .locator('.topic-pick__main', { hasText: '你好，测试一下' })
+        .click()
+      await page.waitForFunction(
+        (title) => {
+          const topic = document.querySelector('.chat-head__topic')
+          const input = document.getElementById('chat-input')
+          const box = document.getElementById('chat-scroll')
+          return Boolean(
+            topic &&
+              topic.textContent === title &&
+              input &&
+              !input.disabled &&
+              box &&
+              !document.querySelector('.chat-loading') &&
+              box.textContent.includes('这次请慢慢说')
+          )
+        },
+        oldThread.title
+      )
+    })
+
+    await step('单人对话：重命名与删除话题', async () => {
+      const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
+      const oldThreadId = singleThreadsFor(agentId).find(
+        (thread) => thread.title === '你好，测试一下'
+      ).id
+
+      const row = page.locator('.topic-pick', { hasText: '第二段话题' }).first()
+      await row.hover()
+      await row.locator('[data-topic-action="rename"]').click()
+      await page.waitForSelector('input[data-topic-rename]')
+      await page.fill('input[data-topic-rename]', '改名后的话题')
+      await page.press('input[data-topic-rename]', 'Enter')
+      await waitFor(
+        () => singleThreadsFor(agentId).some((thread) => thread.title === '改名后的话题'),
+        '话题重命名写入历史'
+      )
+      await page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('.topic-pick__title')).some(
+            (node) => node.textContent === '改名后的话题'
+          ),
+        null,
+        { timeout: 3000 }
+      )
+
+      const countBeforeDelete = singleThreadsFor(agentId).length
+      const renamedRow = page
+        .locator('.topic-pick', { hasText: '改名后的话题' })
+        .first()
+      await renamedRow.hover()
+      await renamedRow.locator('[data-topic-action="delete"]').click()
+      await waitFor(
+        () => singleThreadsFor(agentId).length === countBeforeDelete - 1,
+        '删除话题写入历史'
+      )
+      const remaining = singleThreadsFor(agentId)
+      assert.equal(remaining.some((thread) => thread.id === oldThreadId), true)
+      await page.waitForFunction(
+        () =>
+          !Array.from(document.querySelectorAll('.topic-pick__title')).some(
+            (node) => node.textContent === '改名后的话题'
+          ),
+        null,
+        { timeout: 3000 }
+      )
     })
 
     let duetFirstTurnAt = 0
@@ -516,6 +698,29 @@ async function main() {
         2,
         'A/B 下拉框应有统一的圆角箭头'
       )
+
+      const duetShell = await page.evaluate(() => {
+        const layout = document.querySelector('.duet-layout')
+        const consoleBox = document.querySelector('.duet-console').getBoundingClientRect()
+        const theaterBox = document.querySelector('.theater').getBoundingClientRect()
+        return {
+          layoutPanel: layout.classList.contains('panel'),
+          innerPanels: layout.querySelectorAll(':scope > .panel').length,
+          columnGap: getComputedStyle(layout).columnGap,
+          consoleRight: consoleBox.right,
+          theaterLeft: theaterBox.left,
+          radii: Array.from(document.querySelectorAll('button')).map((button) =>
+            getComputedStyle(button).borderRadius
+          )
+        }
+      })
+      assert.equal(duetShell.layoutPanel, true, '导演台和舞台应共用一个面板')
+      assert.equal(duetShell.innerPanels, 0, '导演台和舞台不应再各自是 panel')
+      assert.equal(duetShell.columnGap, '0px')
+      assert.ok(duetShell.theaterLeft >= duetShell.consoleRight - 1)
+      for (const radius of duetShell.radii) {
+        assert.equal(radius, '14px', '双人剧场的按钮也应由统一变量控制圆角')
+      }
 
       const stageTagOffsets = await page.evaluate(() => {
         const result = {}
@@ -608,6 +813,63 @@ async function main() {
       await page.screenshot({ path: path.join(shotsDir, '06-duet-ended.png') })
     })
 
+    await step('双人剧场：历史场次保存并只读回放', async () => {
+      await waitFor(
+        () =>
+          historyIndex().threads.some(
+            (thread) => thread.kind === 'duet' && thread.messageCount >= 3
+          ),
+        '双人场次写入历史'
+      )
+      const saved = historyIndex().threads.find(
+        (thread) => thread.kind === 'duet' && thread.messageCount >= 3
+      )
+      assert.ok(saved)
+      assert.equal(saved.finishReason, 'user')
+      assert.ok(saved.agents.length === 2)
+      assert.ok(readThreadDocument(saved.id).messages.length >= 3)
+
+      await page.click('#duet-history-open')
+      await page.waitForSelector('.history-modal')
+      assert.ok(await page.locator('.history-item').count() >= 1)
+      await page.locator('.history-item__main').first().click()
+      await page.waitForSelector('.history-modal', { state: 'detached' })
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const historyButton = document.getElementById('duet-history-open')
+        return (
+          document.querySelectorAll('.duet-line').length >= 3 &&
+          historyButton &&
+          historyButton.textContent.includes('返回当前舞台') &&
+          start &&
+          start.disabled
+        )
+      })
+      const historyState = await page.evaluate(() => ({
+        button: document.getElementById('duet-history-open').textContent.trim(),
+        startDisabled: document.getElementById('duet-start').disabled,
+        startLabel: document.getElementById('duet-start').textContent.trim(),
+        summaryHidden: document.getElementById('duet-summary').hidden,
+        banner: document.getElementById('duet-console-alert').textContent,
+        lines: document.querySelectorAll('.duet-line').length
+      }))
+      assert.match(historyState.button, /返回当前舞台/)
+      assert.equal(historyState.startDisabled, true)
+      assert.match(historyState.startLabel, /历史回放中/)
+      assert.equal(historyState.summaryHidden, false)
+      assert.match(historyState.banner, /正在查看历史场次/)
+      assert.ok(historyState.lines >= 3)
+
+      await page.click('#duet-history-open')
+      await page.waitForFunction(
+        () =>
+          document
+            .getElementById('duet-history-open')
+            .textContent.includes('历史场次') &&
+          document.getElementById('duet-start').disabled === false
+      )
+    })
+
     await step('双人剧场：到点自动结束', async () => {
       await page.click('#duet-start')
       await page.waitForSelector('#duet-stop:not([hidden])')
@@ -619,6 +881,12 @@ async function main() {
       assert.ok(lineCount <= 80)
       assert.equal(await page.textContent('#duet-clock-value'), '00:00')
       assert.equal(await page.isVisible('#duet-stop'), false)
+      await waitFor(
+        () =>
+          historyIndex().threads.filter((thread) => thread.kind === 'duet')
+            .length >= 2,
+        '第二场双人场次保存'
+      )
     })
 
     await step('清除 API Key 后：单人对话禁用输入并给出引导', async () => {
@@ -814,8 +1082,15 @@ async function main() {
               '这是一条足够长的消息，用来制造聊天滚动条。'.repeat(2),
             createdAt: new Date(now - (24 - index) * 60000).toISOString()
           }))
-          await window.echo.chats.saveAgent(agent.id, messages)
+          const threadId = 'thr-scroll-' + agentIndex
+          await window.echo.history.save(threadId, {
+            kind: 'single',
+            agentId: agent.id,
+            messages
+          })
+          window.localStorage.setItem('echo.lastThread.' + agent.id, threadId)
         }
+        window.localStorage.setItem('echo.lastAgentId', list[0].id)
       }, agents)
 
       const atScrollBottom = () =>

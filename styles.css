@@ -25,6 +25,7 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --shadow-soft: 0 18px 45px -28px rgba(45, 36, 25, 0.35), 0 2px 8px rgba(45, 36, 25, 0.04);
   --shadow-lift: 0 24px 60px -32px rgba(45, 36, 25, 0.45), 0 4px 14px rgba(45, 36, 25, 0.06);
+  --radius-button: 14px;
 }
 
 *,
@@ -63,6 +64,7 @@ select {
 }
 
 button {
+  border-radius: var(--radius-button);
   cursor: pointer;
 }
 
@@ -290,7 +292,7 @@ select option:checked {
   min-height: 46px;
   padding: 11px 13px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--radius-button);
   background: transparent;
   color: rgba(244, 236, 222, 0.7);
   font-size: 14px;
@@ -343,7 +345,7 @@ select option:checked {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
+  border-radius: var(--radius-button);
   background: rgba(255, 255, 255, 0.05);
   color: rgba(255, 246, 235, 0.78);
   font-size: 12px;
@@ -598,7 +600,7 @@ select option:checked {
   min-height: 38px;
   padding: 9px 18px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
@@ -685,7 +687,7 @@ select option:checked {
   height: 36px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--muted);
   transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
@@ -919,6 +921,12 @@ select option:checked {
   border-color: #c9dcd3;
   background: var(--sage-soft);
   color: #2f5a4d;
+}
+
+.inline-banner--info {
+  border-color: #e2d5c1;
+  background: #f7f1e6;
+  color: #5f5446;
 }
 
 .inline-error {
@@ -1296,7 +1304,7 @@ select option:checked {
   height: 34px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius-button);
   background: var(--surface-2);
   color: var(--ink-soft);
   font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
@@ -1393,9 +1401,10 @@ select option:checked {
 .chat-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: 238px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 198px 226px minmax(0, 1fr);
+  gap: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .agent-rail {
@@ -1404,7 +1413,207 @@ select option:checked {
   gap: 13px;
   min-height: 0;
   padding: 20px 13px 14px;
+  border-right: 1px solid var(--line);
+  background: rgba(246, 239, 229, 0.5);
   overflow: hidden;
+}
+
+.topic-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 20px 13px 14px;
+  border-right: 1px solid var(--line);
+  background: rgba(250, 246, 238, 0.62);
+  overflow: hidden;
+}
+
+.new-topic-btn {
+  flex: 0 0 auto;
+}
+
+.agent-pick__meta {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-pick:disabled {
+  opacity: 0.55;
+}
+
+.topic-pick--draft {
+  border-color: #e2d5c1;
+  background: #f1e9dc;
+}
+
+.topic-pick__draft {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.topic-pick--draft .topic-pick__title {
+  color: var(--ink-soft);
+}
+
+.topic-pick--draft .topic-pick__meta {
+  color: var(--faint);
+}
+
+.topic-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.topic-empty {
+  margin: 6px 4px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.topic-pick {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.topic-pick:hover {
+  background: var(--surface-2);
+}
+
+.topic-pick.is-active {
+  border-color: #e2d5c1;
+  background: #f1e9dc;
+}
+
+.topic-pick.is-renaming {
+  padding: 2px;
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.topic-pick__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 4px 8px 10px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.topic-pick__title {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-pick__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.topic-pick__preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-pick__meta time {
+  flex: 0 0 auto;
+}
+
+.topic-pick__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 26px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.topic-pick:hover .topic-pick__actions,
+.topic-pick:focus-within .topic-pick__actions,
+.topic-pick.is-active .topic-pick__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.topic-action {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-button);
+}
+
+.topic-rename {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 11px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.chat-head__topic {
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--accent-deep);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.chat-loading p {
+  margin: 0;
 }
 
 .panel-head {
@@ -1458,7 +1667,7 @@ select option:checked {
   width: 100%;
   padding: 9px 9px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -1609,7 +1818,7 @@ select option:checked {
 .suggestion {
   padding: 8px 13px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   background: var(--surface);
   color: var(--ink-soft);
   font-size: 12px;
@@ -1793,7 +2002,7 @@ select option:checked {
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   background: var(--accent);
   color: #fff7ee;
   box-shadow: 0 10px 20px -12px rgba(195, 86, 53, 0.8);
@@ -1826,8 +2035,9 @@ select option:checked {
   display: grid;
   flex: 1;
   grid-template-columns: 308px minmax(0, 1fr);
-  gap: 18px;
+  gap: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .duet-console {
@@ -1836,6 +2046,8 @@ select option:checked {
   gap: 17px;
   min-height: 0;
   padding: 22px;
+  border-right: 1px solid var(--line);
+  background: rgba(246, 239, 229, 0.5);
   overflow-y: auto;
 }
 
@@ -1950,7 +2162,7 @@ select option:checked {
   margin: 0;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   background: var(--surface);
   color: var(--muted);
   transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
@@ -2277,6 +2489,87 @@ select option:checked {
   opacity: 0.86;
 }
 
+.history-modal {
+  width: min(760px, 100%);
+}
+
+.history-body {
+  gap: 0;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.history-empty {
+  padding: 34px 16px;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+.history-item {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.62);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.history-item:hover {
+  border-color: #e2d5c1;
+  background: var(--surface);
+}
+
+.history-item__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.history-item__title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-item__meta {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.history-item__preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.history-item__delete {
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  border-radius: var(--radius-button);
+}
+
 /* ------------------------------------------------------------------ */
 /* 设置                                                                */
 /* ------------------------------------------------------------------ */
@@ -2534,7 +2827,8 @@ select option:checked {
   }
 
   .chat-layout {
-    grid-template-columns: 204px minmax(0, 1fr);
+    grid-template-columns: 180px 204px minmax(0, 1fr);
+    gap: 12px;
   }
 
   .duet-layout {

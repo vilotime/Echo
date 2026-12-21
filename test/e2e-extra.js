@@ -40,6 +40,14 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'))
 }
 
+function historyIndex() {
+  return readJson(path.join(dataDir, 'history', 'index.json'))
+}
+
+function readThreadDocument(id) {
+  return readJson(path.join(dataDir, 'history', 'threads', id + '.json'))
+}
+
 async function waitFor(predicate, description, timeout = 10000, interval = 100) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
@@ -89,6 +97,94 @@ async function main() {
   }
 
   try {
+    await step('旧版单人对话自动迁移为话题', async () => {
+      const legacyDir = path.join(runRoot, 'legacy-data')
+      await fsp.mkdir(legacyDir, { recursive: true })
+      const legacyAgent = {
+        id: 'legacy-agent-001',
+        name: '迁移测试',
+        avatarDataUrl: null,
+        avatarEmoji: '📦',
+        avatarColor: '#C8553D',
+        personality: '旧数据的身份与角色。',
+        chatLog: '我：旧语料。',
+        ownerAlias: '我',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z'
+      }
+      const legacyMessages = [
+        {
+          id: 'legacy-msg-1',
+          role: 'user',
+          content: '旧话题第一句',
+          createdAt: '2026-01-01T00:01:00.000Z'
+        },
+        {
+          id: 'legacy-msg-2',
+          role: 'assistant',
+          content: '旧话题回复',
+          createdAt: '2026-01-01T00:02:00.000Z'
+        }
+      ]
+      await fsp.writeFile(
+        path.join(legacyDir, 'agents.json'),
+        JSON.stringify([legacyAgent], null, 2),
+        'utf8'
+      )
+      await fsp.writeFile(
+        path.join(legacyDir, 'chats.json'),
+        JSON.stringify({ [legacyAgent.id]: legacyMessages }, null, 2),
+        'utf8'
+      )
+
+      const legacyApp = await electron.launch({
+        executablePath: electronExe,
+        args: [wrapper, '--no-sandbox', '--disable-gpu'],
+        cwd: projectDir,
+        env: Object.assign({}, env, { ECHO_TEST_DATA_DIR: legacyDir }),
+        timeout: 60000
+      })
+      try {
+        const legacyPage = await legacyApp.firstWindow()
+        await legacyPage.waitForSelector('#page-root:not([hidden])', {
+          timeout: 20000
+        })
+        await legacyPage.waitForSelector('.msg')
+        const state = await legacyPage.evaluate(() => ({
+          agent: (document.querySelector('.chat-head h2') || {}).textContent || '',
+          topic: (document.querySelector('.chat-head__topic') || {}).textContent || '',
+          titles: Array.from(document.querySelectorAll('.topic-pick__title')).map(
+            (node) => node.textContent
+          ),
+          messages: Array.from(document.querySelectorAll('.msg .bubble')).map(
+            (node) => node.textContent
+          )
+        }))
+        assert.equal(state.agent, '迁移测试')
+        assert.equal(state.topic, '旧话题第一句')
+        assert.deepEqual(state.titles, ['旧话题第一句'])
+        assert.deepEqual(state.messages, ['旧话题第一句', '旧话题回复'])
+
+        const migratedIndex = readJson(
+          path.join(legacyDir, 'history', 'index.json')
+        )
+        assert.equal(migratedIndex.threads.length, 1)
+        const migrated = migratedIndex.threads[0]
+        assert.equal(migrated.kind, 'single')
+        assert.equal(migrated.agentId, legacyAgent.id)
+        assert.equal(migrated.agent.name, '迁移测试')
+        assert.equal(migrated.title, '旧话题第一句')
+        const migratedDocument = readJson(
+          path.join(legacyDir, 'history', 'threads', migrated.id + '.json')
+        )
+        assert.equal(migratedDocument.messages.length, 2)
+        assert.equal(migratedDocument.messages[0].content, '旧话题第一句')
+        assert.equal(migratedDocument.messages[1].content, '旧话题回复')
+      } finally {
+        await legacyApp.close().catch(() => undefined)
+      }
+    })
+
     app = await electron.launch({
       executablePath: electronExe,
       args: [wrapper, '--no-sandbox', '--disable-gpu'],
@@ -165,7 +261,7 @@ async function main() {
       )
     })
 
-    await step('reasoner 不发送 temperature；对话记录写入 chats.json', async () => {
+    await step('reasoner 不发送 temperature；对话记录写入历史话题', async () => {
       await page.click('[data-nav="chat"]')
       await page.waitForSelector('#chat-input')
       await page.fill('#chat-input', 'reasoner 测试')
@@ -180,11 +276,21 @@ async function main() {
       assert.equal(Object.prototype.hasOwnProperty.call(lastRequest, 'temperature'), false)
       assert.equal(lastRequest.max_tokens, 700)
       const agentA = readJson(path.join(dataDir, 'agents.json'))[0]
-      const chats = readJson(path.join(dataDir, 'chats.json'))
-      assert.equal(chats[agentA.id].length, 2)
+      await waitFor(() => {
+        const threads = historyIndex().threads.filter(
+          (thread) => thread.kind === 'single' && thread.agentId === agentA.id
+        )
+        return threads.some((thread) => thread.messageCount >= 2)
+      }, '单人话题写入历史')
+      const thread = historyIndex().threads.find(
+        (item) => item.kind === 'single' && item.agentId === agentA.id
+      )
+      assert.ok(thread)
+      assert.equal(thread.title, 'reasoner 测试')
+      assert.equal(readThreadDocument(thread.id).messages.length, 2)
     })
 
-    await step('删除智能体时同步清除它的单人对话', async () => {
+    await step('删除智能体时保留历史话题', async () => {
       const agentsBefore = readJson(path.join(dataDir, 'agents.json'))
       const removedId = agentsBefore[0].id
       await page.click('[data-nav="agents"]')
@@ -194,8 +300,39 @@ async function main() {
       const agentsAfter = readJson(path.join(dataDir, 'agents.json'))
       assert.equal(agentsAfter.length, 1)
       assert.equal(agentsAfter[0].id, agentsBefore[1].id)
-      const chats = readJson(path.join(dataDir, 'chats.json'))
-      assert.equal(Object.prototype.hasOwnProperty.call(chats, removedId), false)
+      const retained = historyIndex().threads.find(
+        (thread) => thread.kind === 'single' && thread.agentId === removedId
+      )
+      assert.ok(retained, '删除智能体后，它的历史话题应保留')
+      assert.equal(retained.agent.name, agentsBefore[0].name)
+      assert.equal(readThreadDocument(retained.id).messages.length, 2)
+
+      await page.click('[data-nav="chat"]')
+      await page.waitForSelector('.page--chat')
+      await page.waitForFunction(
+        () => {
+          const head = document.querySelector('.chat-head h2')
+          return head && head.textContent === '头像测试'
+        }
+      )
+      const deletedChat = await page.evaluate(() => ({
+        head: document.querySelector('.chat-head h2').textContent,
+        banner: document.getElementById('chat-banners').textContent,
+        inputDisabled: document.getElementById('chat-input').disabled,
+        newTopicDisabled: document.getElementById('chat-new-topic').disabled,
+        titles: Array.from(document.querySelectorAll('.topic-pick__title')).map(
+          (node) => node.textContent
+        )
+      }))
+      assert.equal(deletedChat.head, '头像测试')
+      assert.match(deletedChat.banner, /已被删除/)
+      assert.equal(deletedChat.inputDisabled, true)
+      assert.equal(deletedChat.newTopicDisabled, true)
+      assert.deepEqual(deletedChat.titles, ['reasoner 测试'])
+      await page.click('[data-nav="agents"]')
+      await page.waitForFunction(
+        () => document.querySelectorAll('.agent-card').length === 1
+      )
     })
 
     await step('非法 JSON 导入被拒绝且不改变列表', async () => {
@@ -272,6 +409,18 @@ async function main() {
     })
 
     await step('关闭后重启数据仍在', async () => {
+      const activeAgents = readJson(path.join(dataDir, 'agents.json'))
+      await page.evaluate(async (agents) => {
+        await window.echo.history.save('thr-interrupted-test', {
+          kind: 'duet',
+          agentIds: [agents[0].id, agents[1].id],
+          scenario: '中断恢复测试',
+          durationMinutes: 1,
+          intervalSeconds: 1,
+          status: 'running',
+          messages: []
+        })
+      }, activeAgents)
       await app.close()
       app = await electron.launch({
         executablePath: electronExe,
@@ -285,6 +434,17 @@ async function main() {
       await page.click('[data-nav="agents"]')
       await page.waitForFunction(() => document.querySelectorAll('.agent-card').length === 2)
       assert.equal(await page.locator('.agent-card .avatar--image img').count(), 0)
+      assert.ok(
+        historyIndex().threads.some((thread) => thread.kind === 'single'),
+        '重启后历史话题仍在'
+      )
+      const recovered = historyIndex().threads.find(
+        (thread) => thread.id === 'thr-interrupted-test'
+      )
+      assert.ok(recovered)
+      assert.equal(recovered.status, 'done')
+      assert.equal(recovered.finishReason, 'interrupted')
+      assert.ok(recovered.endedAt)
     })
   } finally {
     if (app) await app.close().catch(() => undefined)
