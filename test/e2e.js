@@ -961,7 +961,6 @@ async function main() {
           layoutPanel: layout.classList.contains('panel'),
           innerPanels: layout.querySelectorAll(':scope > .panel').length,
           columnGap: getComputedStyle(layout).columnGap,
-          layoutOverflow: getComputedStyle(layout).overflow,
           consoleRight: consoleBox.right,
           theaterLeft: theaterBox.left,
           radii: Array.from(document.querySelectorAll('button')).map((button) =>
@@ -972,11 +971,6 @@ async function main() {
       assert.equal(duetShell.layoutPanel, true, '导演台和舞台应共用一个面板')
       assert.equal(duetShell.innerPanels, 0, '导演台和舞台不应再各自是 panel')
       assert.equal(duetShell.columnGap, '0px')
-      assert.equal(
-        duetShell.layoutOverflow,
-        'visible',
-        '合并布局不应使用整块 overflow:hidden 裁剪，避免影响首帧合成'
-      )
       assert.ok(duetShell.theaterLeft >= duetShell.consoleRight - 1)
       for (const radius of duetShell.radii) {
         assert.equal(radius, '14px', '双人剧场的按钮也应由统一变量控制圆角')

@@ -2064,6 +2064,7 @@ select option:checked {
   grid-template-columns: 308px minmax(0, 1fr);
   gap: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 .duet-console {
@@ -2073,7 +2074,6 @@ select option:checked {
   min-height: 0;
   padding: 22px;
   border-right: 1px solid var(--line);
-  border-radius: 23px 0 0 23px;
   background: var(--rail-bg-a);
   overflow-y: auto;
 }
@@ -2267,7 +2267,6 @@ select option:checked {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-radius: 0 23px 23px 0;
   overflow: hidden;
 }
 

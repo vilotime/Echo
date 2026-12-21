@@ -260,6 +260,7 @@ API Key：
 | 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用。如果终端环境把项目文件标为 Windows Low integrity，Electron 会继承低完整性，导致 AppData 不可写；把 `dist` 和整个 `node_modules`（含 Electron 与 app-builder 构建辅助程序）设为 Medium 后重新启动/构建 |
 | 双击安装包报 `NSIS Error: Error writing temporary file` | 先检查安装包是否带低完整性标签（`icacls "...exe"`）。如果项目在低完整性工作区，安装包会以 Low 完整性运行而无法写 `%TEMP%`；把 `dist` 和 `node_modules` 目录设为 `(OI)(CI)M`（含 `app-builder.exe` 等辅助程序），用普通权限终端重新构建，再确认安装包不再带 `Low Mandatory Level` |
 | 不能发送消息 | 到「设置」填写 API Key 并保存，或点「测试连接」确认 |
+| 不插电时第一次切页闪空白 | 部分笔记本在电池模式下会由 GPU 调度/节能让首帧合成变慢，插电后正常；也可以在 Windows「系统 → 显示 → 图形」中把 Echo智能体的图形首选项设为「高性能」，或使用「最佳性能」电源模式。不要用 `--disable-gpu` 规避，那会让滚动明显变卡 |
 | 401 / 403 | Key 错误、过期或代理权限不符 |
 | 402 | DeepSeek 账号余额不足 |
 | 429 | 触发限流，稍后再试，或降低双人剧场调用频率 |
