@@ -102,7 +102,7 @@ AGENTS.md               本文件
 
 ### 3.1 页面生命周期
 
-- 页面工厂：`Echo.views.<page>(ctx) -> { element, beforeLeave?, destroy? }`。
+- 页面工厂：`Echo.views.<page>(ctx) -> { element, mounted?, beforeLeave?, destroy? }`。`mounted()` 在 `app.js` 把元素插入 `#page-root` 之后调用，适合做依赖已挂载 DOM 的滚动/测量/聚焦；离开前 `beforeLeave()`，离开时 `destroy()`。
 - 四个页面：`chat`、`duet`、`agents`、`settings`。
 - `js/app.js` 的 `navigateTo(page, options)`：
   1. 验证目标页面；
@@ -183,6 +183,7 @@ const [agents, settings, chats] = await Promise.all([
 ### 3.6 单人对白
 
 - 见 `js/views/chat.js`。消息在渲染层按智能体缓存；每次追加用户消息、助手完整回复、停止时的部分回复后调用 `Echo.chatStore.saveAgent(agentId, messages)` 写盘。
+- 打开/返回对话页时，`chat.js` 的 `mounted()` 负责把聊天区滚到最新一条；视图工厂执行时元素尚未插入文档，`scrollHeight` 为 0，只在那里调用 `scrollToBottom()` 会导致每次打开都停在顶部。切换智能体时已挂载，`renderMessages()` 会直接滚到底部。
 - 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
 - 只有上下文裁剪：`js/prompts.js::trimHumanHistory` 每次最多发送最近 30 条 / 18,000 字。
 - 发送与停止共用同一个按钮 `#chat-send`（不要重新加回单独的 `#chat-stop`）：空闲时是提交按钮（发送图标、`aria-label="发送"`），生成中变为停止按钮（`.is-stop`、实心方块图标 `stopSolid`、`aria-label="停止生成"`、`type="button"`），下方提示变为「正在生成…」；点击调用 `stopGeneration`。停止生成只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。若用户在 requestId 尚未返回时点击停止，requestId 赋值后要补发 abort。
@@ -439,7 +440,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ### 加页面
 
-1. 新建 `js/views/<name>.js`，返回 `{ element, beforeLeave?, destroy? }`。
+1. 新建 `js/views/<name>.js`，返回 `{ element, mounted?, beforeLeave?, destroy? }`。
 2. 在 `index.html` 的 views 之后、`app.js` 之前加载。
 3. 侧边栏 `data-nav` 按钮；`js/app.js` 的 `PAGE_TITLES`；`Echo.views` 注册。
 4. 需要主进程能力时同步 `main/ipc.js`、`preload.js` 的通道与方法。
@@ -481,7 +482,7 @@ API 地址规范化（`main/api-url.js`）：
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
 - 设置保存、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
-- 单人对话：流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、页面刷新后记录仍在；不再显示语料字数；
+- 单人对话：流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
 - 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；

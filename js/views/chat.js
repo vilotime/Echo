@@ -627,6 +627,11 @@
 
     return {
       element,
+      mounted() {
+        // 页面工厂执行时聊天区还没插入文档，提前 scrollTop 无效；挂载后再定位到最新一条。
+        scrollToBottom()
+        window.requestAnimationFrame(scrollToBottom)
+      },
       beforeLeave() {
         if (!streaming) return true
         return Echo.confirm(

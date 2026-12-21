@@ -733,6 +733,75 @@ async function main() {
       assert.deepEqual(names, ['测试智能体A改', '测试智能体B'])
     })
 
+    await step('单人对话：打开或返回时定位到最新消息', async () => {
+      const agents = await page.evaluate(async () =>
+        (await window.echo.agents.list())
+          .slice(0, 2)
+          .map(({ id, name }) => ({ id, name }))
+      )
+      assert.equal(agents.length, 2)
+
+      // 写入足够长的历史记录，确保消息区一定出现滚动。
+      await page.evaluate(async (list) => {
+        const now = Date.now()
+        for (const [agentIndex, agent] of list.entries()) {
+          const messages = Array.from({ length: 24 }, (_, index) => ({
+            id: 'scroll-' + agentIndex + '-' + index,
+            role: index % 2 === 0 ? 'user' : 'assistant',
+            content:
+              '【' +
+              agent.name +
+              '】滚动定位测试第 ' +
+              (index + 1) +
+              ' 条：' +
+              '这是一条足够长的消息，用来制造聊天滚动条。'.repeat(2),
+            createdAt: new Date(now - (24 - index) * 60000).toISOString()
+          }))
+          await window.echo.chats.saveAgent(agent.id, messages)
+        }
+      }, agents)
+
+      const atScrollBottom = () =>
+        page.waitForFunction(() => {
+          const box = document.getElementById('chat-scroll')
+          return Boolean(
+            box &&
+              box.scrollHeight > box.clientHeight + 20 &&
+              box.scrollHeight - box.scrollTop - box.clientHeight <= 2
+          )
+        })
+
+      await page.reload()
+      await page.waitForSelector('.page--chat')
+      await page.waitForSelector('.msg')
+      await atScrollBottom()
+
+      const selectedName = await page.textContent('.chat-head h2')
+      const other = agents.find((agent) => agent.name !== selectedName)
+      assert.ok(other, '应能切换到另一个智能体')
+      await page.locator('.agent-pick', { hasText: other.name }).click()
+      await page.waitForFunction(
+        (name) => {
+          const heading = document.querySelector('.chat-head h2')
+          const box = document.getElementById('chat-scroll')
+          return Boolean(
+            heading &&
+              heading.textContent === name &&
+              box &&
+              box.scrollHeight > box.clientHeight + 20 &&
+              box.scrollHeight - box.scrollTop - box.clientHeight <= 2
+          )
+        },
+        other.name
+      )
+
+      await page.click('[data-nav="settings"]')
+      await page.waitForSelector('#settings-model')
+      await page.click('[data-nav="chat"]')
+      await page.waitForSelector('.page--chat')
+      await atScrollBottom()
+    })
+
     await step('无页面脚本错误', async () => {
       assert.deepEqual(pageErrors, [])
       // CSP 拦截 fetch 时 Chromium 会输出一条 console error；这是预期行为。

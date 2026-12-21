@@ -157,6 +157,7 @@
       if (!view || !view.element) throw new Error('页面没有返回可渲染的内容。')
       state.view = view
       pageRoot.replaceChildren(view.element)
+      if (typeof view.mounted === 'function') view.mounted()
       return true
     } catch (error) {
       console.error('[echo] 页面渲染失败：', error)
