@@ -34,6 +34,21 @@ win:
   target:
     - nsis
   icon: build/icon.ico
+# Microsoft Store (MSIX/PWA 产品类型也接受 .appx)。身份值来自 Partner Center
+# 的 Product identity；不要改成 package.json 的 name，否则 Store 会报包标识无效。
+# Store 上传包保持未签名，审核通过后由 Microsoft 自动签名。
+appx:
+  identityName: vilotime.Echo
+  publisher: "CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55"
+  publisherDisplayName: vilotime
+  displayName: Echo智能体
+  applicationId: EchoAgents
+  artifactName: "EchoAgent-${version}.${ext}"
+  backgroundColor: "#f2eee5"
+  minVersion: "10.0.17763.0"
+  languages:
+    - zh-CN
+    - en-US
 linux:
   target:
     - AppImage

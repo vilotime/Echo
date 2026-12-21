@@ -1,7 +1,9 @@
-"""Generate the Echo app icon (build/icon.png + build/icon.ico).
+"""Generate the Echo app icon (build/icon.png + build/icon.ico) and AppX tiles.
 
 Mirrors the in-app brand mark: an orange rounded square with three concentric
-echo rings. Requires Pillow (development-only dependency, not used at runtime).
+echo rings. The MSIX/AppX tiles under build/appx are derived from the same mark
+so the Store package and the NSIS installer use identical branding. Requires
+Pillow (development-only dependency, not used at runtime).
 """
 
 from pathlib import Path
@@ -73,7 +75,24 @@ def main():
         ico_path,
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
-    print("wrote", png_path, "and", ico_path)
+
+    # Required tiles for the Microsoft Store (MSIX/AppX) package. Use transparent
+    # canvases; the package's appx.backgroundColor supplies the surrounding color.
+    appx_dir = HERE / "appx"
+    appx_dir.mkdir(exist_ok=True)
+    for name, size in {
+        "StoreLogo.png": (50, 50),
+        "Square44x44Logo.png": (44, 44),
+        "Square150x150Logo.png": (150, 150),
+        "Wide310x150Logo.png": (310, 150),
+    }.items():
+        canvas = Image.new("RGBA", size, (0, 0, 0, 0))
+        side = min(size)
+        tile = icon.resize((side, side), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(tile, ((size[0] - side) // 2, (size[1] - side) // 2))
+        canvas.save(appx_dir / name, optimize=True)
+
+    print("wrote", png_path, ico_path, "and", appx_dir)
 
 
 if __name__ == "__main__":

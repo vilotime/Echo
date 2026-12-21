@@ -1,4 +1,4 @@
-# Agent.md
+# AGENTS.md
 
 给接手本项目的 AI 编程助手。请先读完本文件再修改代码。
 
@@ -33,6 +33,7 @@ npm start                   # scripts/start.js：移除 ELECTRON_RUN_AS_NODE、-
 npm run dev                 # 与 start 等价
 npm run dist                # electron-builder 生成 Windows 安装包，输出到 dist/
 npm run dist:dir            # 只生成 dist/win-unpacked（未压缩目录）
+npm run dist:appx            # 生成 Microsoft Store 用的未签名 .appx
 npm run test:e2e            # 真实 Electron + 本地 mock DeepSeek 的端到端测试（约 90 秒）
 npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
@@ -46,7 +47,8 @@ npm run test:e2e:extra      # 只跑补充边界
 
 - `scripts/package.js`：在 Windows 上把 electron-builder 生成 NSIS 卸载器的方式从“运行只含卸载器的中间安装器”改为 electron-builder 自带的 `UninstallerReader` 直接解析中间安装器。受限环境运行 NSIS 中间安装器会报 `Error writing temporary file`，这样绕过去；最终安装包仍是同一个 electron-builder NSIS 模板。
 - `electron-builder.yml`：`electronDist: node_modules/electron/dist` 直接使用已安装的 Electron；`electronLanguages` 只保留 `zh-CN` / `en-US`；`compression: maximum`；`afterPack: scripts/afterPack.js` 删除未使用的 Windows WebGPU 扫描器 DLL（约 26 MB）。
-- 输出目录 `dist/`，Windows 产物为 `Echo智能体 Setup 0.1.0.exe` 和 `win-unpacked/`。
+- 输出目录 `dist/`，Windows 产物为 `Echo智能体 Setup 0.1.0.exe`、`EchoAgent-0.1.0.appx` 和 `win-unpacked/`。
+- **Microsoft Store**：产品类型是 MSIX/PWA，但商店也接受 electron-builder AppX target 生成的 `.appx`。`electron-builder.yml` 的 `appx` 身份直接取自 Partner Center 的 Product identity：`identityName: vilotime.Echo`、`publisher: CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、`publisherDisplayName: vilotime`、Store ID `9PCJB7Z59RZG`。修改时必须和 Partner Center 完全一致，不能使用 package.json 的 name 或 `CN=ms` 占位值。AppX 图标在 `build/appx/`，用 `build/make-icon.py` 从同一品牌图标生成。Store 包保持未签名，上传到 Partner Center 后由 Microsoft 签名；`npm run dist:appx` 使用 `scripts/package.js --win appx --x64`。上传 Pages 后还要在 Device family availability 勾选 **Windows 10/11 Desktop**。
 
 ## 2. 目录与职责
 
@@ -75,7 +77,8 @@ build/
   icon.svg              应用图标矢量源
   icon.png              1024px 图标（macOS / Linux 打包用）
   icon.ico              Windows 图标（打包用）
-  make-icon.py          图标生成脚本（开发用，依赖 Pillow + numpy）
+  make-icon.py          图标生成脚本（开发用，依赖 Pillow + numpy）；同时生成 AppX 磁贴
+  appx/                 Store 包所需磁贴：StoreLogo、Square44x44Logo、Square150x150Logo、Wide310x150Logo
 test/
   mock-deepseek.js      本地 DeepSeek 兼容 mock（/models + /chat/completions SSE）
   test-main.js          测试入口：设置隔离的 userData 后加载真实 main.js
@@ -88,8 +91,7 @@ scripts/
 LICENSE                 MIT 许可证
 PRIVACY.md              隐私政策
 README.md               用户文档
-Agent.md                本文件
-AGENTS.md               通用入口，指向 Agent.md
+AGENTS.md               本文件
 ```
 
 测试运行产物在 `test/runs/`、`test/runs-extra/`、`test/shots/`，已被 `.gitignore` 忽略。
@@ -413,7 +415,7 @@ API 地址规范化（`main/api-url.js`）：
 - 导出对话框：`echo-agent-<清理后的名称>.json`，默认目录 `app.getPath('documents')`，无 `.json` 后缀时自动补。
 - 导入：最大 8,000,000 字节；UTF-8 去 BOM；`format` / `version` / `agent` 校验；再经 `saveAgent` 校验字段。
 - 导入总是新建 (新 id、新时间)，不覆盖；不保留原 id。
-- 升级格式时要同步改：`AGENT_FORMAT_VERSION`、README 示例、Agent.md、本文件；因为未发布过，当前不需要兼容。
+- 升级格式时要同步改：`AGENT_FORMAT_VERSION`、README 示例、AGENTS.md（本文件）；因为未发布过，当前不需要兼容。
 - 未来如要支持批量导出/导入合并，先设计新 envelope 并升版本，不要破坏当前 v1。
 
 ## 9. 安全 / 隐私
@@ -488,6 +490,8 @@ API 地址规范化（`main/api-url.js`）：
 
 打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.1.0.exe`（Electron 43.10.1，约 87.9 MB，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 复制到纯 ASCII 和含中文的临时目录后，均已用 Playwright 启动验证：`version` 为 0.1.0、userData 为 `%APPDATA%\echo-agents`、头像 Canvas→WebP 流程正常。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从含中文路径启动。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；NSIS 安装包尚未在全新系统上实际安装/卸载验证。
 
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.1.0.appx`（约 133.6 MB，未签名，zip 与 AppX 清单检查通过；`Identity Name=vilotime.Echo`、Publisher 与 Partner Center 一致、版本 `0.1.0.0`、已包含 `runFullTrust` 和四个图标）。AppX 通过 `makeappx.exe unpack` 验证，内置程序仍为 `Echo智能体.exe`。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+
 仍未验证：
 
 - 真实 DeepSeek API（真实 SSE、reasoner、限流/余额错误、代理）；目前只测了本地 mock；
@@ -502,7 +506,7 @@ API 地址规范化（`main/api-url.js`）：
 1. 在干净/普通 Windows 环境验证 `dist/Echo智能体 Setup 0.1.0.exe` 的安装与卸载；用真实 DeepSeek API 做一次回归（包括 reasoner 与错误路径）；确认不带 `--no-sandbox` 的启动。
 2. 增加双人剧场的对白持久化 / 导出。
 3. 增加单人对白历史列表、搜索、文本导出（当前只有当前对话，清空即空）。
-4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。
+4. 增加安装包签名；应用图标已提供（`build/icon.*`，由 `build/make-icon.py` 生成）。上传 `dist/EchoAgent-0.1.0.appx` 到 Partner Center 完成商店认证，并由真实 Windows 安装/启动验证。
 5. 性能：对白特别长时 `chats.json` 全量重写会变慢，可改分文件或追加日志。
 6. 可选：把单人对话发送给模型的上下文条数提升，但需关注 DeepSeek 上下文限制和成本。
 7. 如果最终需要鸿蒙原生运行：当前工程只有桌面 Electron 主进程，需要 ArkWeb/ArkUI 迁移或兼容容器；渲染层是原生 HTML/CSS/JS，相对容易复用。
@@ -516,7 +520,7 @@ API 地址规范化（`main/api-url.js`）：
 - `camelCase` 函数，`UPPER_SNAKE` 常量；CSS 类用 kebab-case。
 - 不引入 lodash、dayjs、图标库等依赖；图标和工具在本地。
 - 保持界面文案中文、简洁。
-- 修改关键行为时同步 README 与 Agent.md。
+- 修改关键行为时同步 README 与 AGENTS.md。
 
 ---
 

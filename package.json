@@ -14,6 +14,7 @@
     "dist:dir": "node scripts/package.js --dir",
     "package": "node scripts/package.js",
     "package:dir": "node scripts/package.js --dir",
+    "dist:appx": "node scripts/package.js --win appx --x64",
     "test:e2e": "node test/e2e.js && node test/e2e-extra.js",
     "test:e2e:main": "node test/e2e.js",
     "test:e2e:extra": "node test/e2e-extra.js"

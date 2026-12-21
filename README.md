@@ -129,15 +129,23 @@ npm start
 ```bash
 npm run dist          # 生成 Windows NSIS 安装包和未压缩目录，输出到 dist/
 npm run dist:dir      # 只生成未压缩目录
+npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 ```
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。`electron-builder.yml` 的产物目录是 `dist/`，目标包含 Windows NSIS、macOS DMG、Linux AppImage；应用图标在 `build/`（`icon.png` / `icon.ico`），安装包未签名。当前测试环境只验证了 Windows 产物。
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。`electron-builder.yml` 的产物目录是 `dist/`，目标包含 Windows NSIS、Windows Store AppX、macOS DMG、Linux AppImage；应用图标在 `build/`（`icon.png` / `icon.ico`），Store 用的磁贴图在 `build/appx/`。当前测试环境只验证了 Windows 产物。
 
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
 - 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 87.9 MB。
-- 当前产物：`dist/Echo智能体 Setup 0.1.0.exe`（约 87.9 MB，未签名）和 `dist/win-unpacked/`。当前版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；**尚未在全新系统上完成安装/卸载测试**。
+- 当前产物：`dist/Echo智能体 Setup 0.1.0.exe`（约 87.9 MB，未签名）、`dist/EchoAgent-0.1.0.appx`（约 127 MB，未签名，Store 用）和 `dist/win-unpacked/`。当前 NSIS 版本已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；**尚未在全新系统上完成安装/卸载测试**，`.appx` 尚未上传到 Partner Center 做商店安装验证。
 - 当前 Electron 43.10.1 版本已在含中文的临时目录中实测可直接运行 `dist/win-unpacked/Echo智能体.exe`；如果仍遇到启动即退出，可将整个 `win-unpacked` 目录复制到纯 ASCII 路径排查。
+
+**Microsoft Store（MSIX/PWA 产品类型）：**
+
+- Partner Center 产品身份已写入 `electron-builder.yml` 的 `appx` 配置：`Package/Identity/Name` = `vilotime.Echo`，`Package/Identity/Publisher` = `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`，`PublisherDisplayName` = `vilotime`，Store ID 为 `9PCJB7Z59RZG`。这些值必须与 Partner Center 完全一致，否则会报包标识无效。
+- 构建命令是 `npm run dist:appx`，使用 electron-builder 的 AppX target。商店的 MSIX/PWA 产品接受 `.appx`；不需要 Package URL、安装参数或自备代码签名证书。不要在本地上传前签名，Store 审核通过后会用 Microsoft 证书重新签名。
+- 在 Partner Center 的 Packages 页上传 `dist/EchoAgent-0.1.0.appx`；在 **Device family availability** 中至少勾选 **Windows 10/11 Desktop**，否则客户无法获取。
+- 商店 listing 仍需要公开的隐私政策 URL；请先将 [PRIVACY.md](<PRIVACY.md>) 末尾的联系方式占位符替换为真实联系信息并发布到公网。
 
 ### 自动化测试
 
@@ -204,7 +212,7 @@ API Key：
 - 所有用户文本进入 `innerHTML` 前都通过 `Echo.escapeHtml`；导入文件经过结构和长度校验。
 - preload 运行在 sandbox 中，不能 `require` 本地文件，因此 IPC 通道名在 `preload.js` 与 `main/ipc.js` 中各有一份，必须同步维护。
 
-更细的接口和易错点见 [Agent.md](./Agent.md)。
+更细的接口和易错点见 [AGENTS.md](./AGENTS.md)。
 
 ---
 
