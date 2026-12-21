@@ -239,7 +239,7 @@ API Key：
 | --- | --- |
 | 启动提示没有 Electron 桥接 | 不要用浏览器直接打开 `index.html`，在项目根目录运行 `npm start` |
 | `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.10.1。仍失败时查看终端里 Electron 的报错 |
-| 点「新对话」确认后输入不了 | Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。项目已升级到 43.10.1，请重新 `npm install` 并重启应用（或重装新安装包） |
+| 点「新对话」确认后输入不了 | 旧版 Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。当前版本已升级到 43.10.1，并把确认框改走标题为 `Echo-hint` 的 Electron 原生弹窗；请重新 `npm install` 并重启应用（或重装新安装包） |
 | `dist/win-unpacked/Echo智能体.exe` 启动即退出 | 早期版本曾在含中文等非 ASCII 的路径下以 `0xC0000005` 退出；当前 Electron 43.10.1 已实测可在中文路径启动。若仍遇到，可把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
 | 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用。如果终端环境把项目文件标为 Windows Low integrity，Electron 会继承低完整性，导致 AppData 不可写；把 `dist` 和整个 `node_modules`（含 Electron 与 app-builder 构建辅助程序）设为 Medium 后重新启动/构建 |

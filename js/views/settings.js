@@ -291,7 +291,7 @@
     async function clearApiKey() {
       if (busy || !current.hasApiKey) return
       if (
-        !window.confirm(
+        !Echo.confirm(
           '清除已保存的 DeepSeek API Key？\n\n清除后需要重新填写才能继续对话。'
         )
       ) {

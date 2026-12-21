@@ -77,6 +77,53 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
+/* 所有下拉框统一使用 customizable select：关闭态由各自容器负责圆角，
+   展开的列表在页面内渲染，才能获得和整体设计一致的圆角浮层。 */
+select {
+  appearance: base-select;
+  -webkit-appearance: base-select;
+}
+
+select::picker-icon {
+  display: none;
+}
+
+select::picker(select) {
+  appearance: base-select;
+  -webkit-appearance: base-select;
+  max-height: 300px;
+  margin-block-start: 6px;
+  padding: 6px;
+  overflow-y: auto;
+  /* 默认 most-block-size 会为了显示更多选项而把菜单翻到上方；
+     先尝试下方，空间不足时再回退到浏览器默认的上方位置。 */
+  position-try-order: normal;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 18px 42px -22px rgba(45, 36, 25, 0.45);
+}
+
+select option {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+select option:hover,
+select option:focus {
+  background: var(--surface-2);
+}
+
+select option:checked {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: #cfc3b1 transparent;
@@ -783,8 +830,8 @@ select:focus-visible,
   border: 1px solid var(--line);
   border-radius: 12px;
   outline: none;
-  appearance: none;
-  -webkit-appearance: none;
+  appearance: base-select;
+  -webkit-appearance: base-select;
   background: var(--surface-2);
   color: var(--text);
   font-size: 13px;
@@ -1827,13 +1874,26 @@ select:focus-visible,
 
 .cast-pick select {
   flex: 1;
+  width: 100%;
   min-width: 0;
-  padding: 7px 3px;
+  padding: 7px 26px 7px 3px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text);
   font-size: 13px;
+}
+
+.cast-pick__select {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.cast-pick__select .select-wrap__chevron {
+  right: 2px;
 }
 
 .cast-pick select:disabled {

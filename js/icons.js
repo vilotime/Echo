@@ -36,6 +36,7 @@
     check: '<path d="m5 12 4.5 4.5L19 7"/>',
     close: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    stopSolid: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
     send: '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
     swap:
       '<path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/>',

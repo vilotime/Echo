@@ -67,6 +67,26 @@
       .replace(/^(?:Error|ApiError):\s*/, '')
   }
 
+  /**
+   * 系统提示框统一通过主进程的 Electron dialog 显示，标题固定为 Echo-hint。
+   * 不走 window.confirm：原生 JS 对话框的标题只能是程序名，无法设置。
+   */
+  function confirmDialog(message) {
+    const text = String(message == null ? '' : message)
+    try {
+      if (
+        window.echo &&
+        window.echo.dialog &&
+        typeof window.echo.dialog.confirm === 'function'
+      ) {
+        return Boolean(window.echo.dialog.confirm(text))
+      }
+    } catch (error) {
+      console.error('[echo] 确认弹窗调用失败：', error)
+    }
+    return window.confirm(text)
+  }
+
   function safeColor(value) {
     return /^#[0-9a-fA-F]{6}$/.test(String(value || ''))
       ? value
@@ -238,6 +258,7 @@
     formatClock,
     truncate,
     errorMessage,
+    confirm: confirmDialog,
     avatarMarkup,
     toast,
     fillIcons,

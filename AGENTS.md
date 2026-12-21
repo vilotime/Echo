@@ -39,7 +39,7 @@ npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
 ```
 
-**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），直到窗口失去再获得焦点；这是 Electron 的运行时 bug，官方在 43.7.6 修复（backport #54462）。「新对话」使用的是原生 `window.confirm`，因此依赖这个修复。
+**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），官方在 43.7.6 修复（backport #54462）。当前应用的确认框已经改为 `Echo.confirm()` → 主进程 Electron `dialog.showMessageBoxSync`，标题固定 `Echo-hint`；不要退回 `window.confirm()`，原生 JS 对话框标题只能是程序名。
 
 `package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`、`PRIVACY.md`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
@@ -185,10 +185,11 @@ const [agents, settings, chats] = await Promise.all([
 - 见 `js/views/chat.js`。消息在渲染层按智能体缓存；每次追加用户消息、助手完整回复、停止时的部分回复后调用 `Echo.chatStore.saveAgent(agentId, messages)` 写盘。
 - 存储无 80 条限制；不要重新添加 `.slice(-N)` 或任何固定条数上限。
 - 只有上下文裁剪：`js/prompts.js::trimHumanHistory` 每次最多发送最近 30 条 / 18,000 字。
-- 停止生成：只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。
-- 发送按钮、停止按钮、输入框禁用状态由 `syncControls()` 统一处理。
+- 发送与停止共用同一个按钮 `#chat-send`（不要重新加回单独的 `#chat-stop`）：空闲时是提交按钮（发送图标、`aria-label="发送"`），生成中变为停止按钮（`.is-stop`、实心方块图标 `stopSolid`、`aria-label="停止生成"`、`type="button"`），下方提示变为「正在生成…」；点击调用 `stopGeneration`。停止生成只调用 `window.echo.ai.abort(requestId)`，等待 `onError({code:'ABORTED'})` 收尾；有部分内容就追加为助手消息。不要把 `streaming` 立即置空。若用户在 requestId 尚未返回时点击停止，requestId 赋值后要补发 abort。
+- 单一发送/停止按钮与输入框禁用状态由 `updateSendButton()` / `syncControls()` 统一处理。
 - 没有 API Key 时输入框禁用，顶部显示设置引导。
-- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。**注意**：这个 focus 处理不能修复 Electron 43.1.0 原生 `window.confirm` 关闭后键盘输入失效的运行时 bug；后者通过把 Electron 升到 43.10.1 解决（见第 1 节 Electron 版本要求）。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
+- 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体、关闭错误提示、新对话确认关闭后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。`test/e2e.js` 有进入对话页和新对话后焦点/直接输入的断言。
+- 确认框统一走 `Echo.confirm(message)`（`js/utilities.js`），经 preload 的 `window.echo.dialog.confirm` 同步调用主进程 `dialog.showMessageBoxSync`；标题固定 `Echo-hint`，按钮是「确定 / 取消」。不要改用 `window.confirm()`（标题无法自定义）。
 - 离开页面时 `destroy()` 中止正在进行的请求；`beforeLeave` 先确认。
 
 ### 3.7 双人剧场（`js/views/duet.js`）
@@ -311,6 +312,7 @@ const [agents, settings, chats] = await Promise.all([
 | 中止 AI 请求 | `echo:ai:abort` | invoke(requestId) → boolean |
 | AI 流式事件 | `echo:ai:event` | 主进程 → 渲染层 |
 | 打开数据目录 | `echo:app:open-data-dir` | invoke → `{ok, error?}` |
+| 确认弹窗 | `echo:dialog:confirm` | sendSync(message) → boolean，标题 `Echo-hint` |
 
 `preload.js` 暴露：
 
@@ -320,7 +322,8 @@ window.echo = {
   chats: { getAll, saveAgent },
   settings: { get, save, test },
   ai: { start(payload, handlers) -> requestId, abort(requestId) },
-  app: { openDataDir }
+  app: { openDataDir },
+  dialog: { confirm(message) }
 }
 ```
 
@@ -461,6 +464,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ### 改 UI
 
+- 下拉框保持原生 `<select>`，统一使用 `appearance: base-select` 和 `select::picker(select)` 的 16px 圆角浮层；`::picker-icon` 已隐藏，箭头由 `.select-wrap__chevron` 提供（双人剧场的 A/B 下拉框包在 `.cast-pick__select` 里）。设置页的模型下拉框必须仍是原生 `<select>`，不要改成自由输入或自定义 div。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -475,16 +479,16 @@ API 地址规范化（`main/api-url.js`）：
 `npm run test:e2e` 已覆盖并通过：
 
 - 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；窗口标题与品牌名是「Echo智能体」；
-- 设置保存、模型为原生下拉框（`<select>`，无自由输入）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；
+- 设置保存、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体时同步清除对话；
-- 单人对话：流式回复、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、页面刷新后记录仍在；不再显示语料字数；
-- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；
+- 单人对话：流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示、清空对话、新对话确认后输入框保持焦点/可直接输入、进入页面时输入框自动聚焦、输入框空态无内部滚动条、页面刷新后记录仍在；不再显示语料字数；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
 - 应用重启后智能体数据仍在；导出 JSON 的 `generator` 是 `Echo智能体`。
 - 隐私政策与许可证随源码和应用包分发；`LICENSE` 为 MIT。
 
-原生 confirm 输入失效：自动化测试使用 Playwright 的 dialog handler 接受确认框，不能完全模拟 Windows 原生对话框关闭后的键盘焦点；该问题本身已在 Electron 43.7.6 修复，本项目已升级到 43.10.1，需在真实桌面点一次「新对话」做最终确认。
+确认弹窗：自动化测试在 `launchApp` / `attach` 中替换主进程 `dialog.showMessageBoxSync`，记录并断言标题 `Echo-hint` 后自动返回「确定」。不要再依赖 Playwright 的 `dialog` 事件（它只捕获 `window.alert/confirm`）；测试中也不应再出现 `window.confirm()`。
 
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（标题「Echo智能体 · 单人对话」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 

@@ -25,7 +25,8 @@ const CHANNELS = {
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
-  appOpenDataDir: 'echo:app:open-data-dir'
+  appOpenDataDir: 'echo:app:open-data-dir',
+  dialogConfirm: 'echo:dialog:confirm'
 }
 
 /** requestId -> { controller, timedOut } */
@@ -50,6 +51,27 @@ function sendStreamError(sender, requestId, code, message) {
 
 function ownerWindowOf(event) {
   return BrowserWindow.fromWebContents(event.sender) || undefined
+}
+
+function handleConfirmDialog(event, message) {
+  const options = {
+    type: 'question',
+    title: 'Echo-hint',
+    message: String(message == null ? '' : message).slice(0, 8000),
+    buttons: ['确定', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  }
+  const owner = ownerWindowOf(event)
+  try {
+    const response = owner
+      ? dialog.showMessageBoxSync(owner, options)
+      : dialog.showMessageBoxSync(options)
+    event.returnValue = response === 0
+  } catch {
+    event.returnValue = false
+  }
 }
 
 function sanitizeFilename(name) {
@@ -302,6 +324,8 @@ function handleAiAbort(_event, requestId) {
 /* ------------------------------------------------------------------ */
 
 function registerIpcHandlers() {
+  ipcMain.on(CHANNELS.dialogConfirm, handleConfirmDialog)
+
   ipcMain.handle(CHANNELS.agentsList, () => store.listAgents())
   ipcMain.handle(CHANNELS.agentsSave, (_event, input) => store.saveAgent(input))
   ipcMain.handle(CHANNELS.agentsDelete, (_event, id) => store.deleteAgent(id))

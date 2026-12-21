@@ -71,12 +71,20 @@ async function main() {
   const consoleErrors = []
 
   async function attach(instance) {
+    // Electron 原生确认框不会触发 Playwright 的 dialog 事件，按主进程接口兜底自动确认。
+    await instance.evaluate(({ dialog }) => {
+      dialog.showMessageBoxSync = (...args) => {
+        const options = args.length > 1 ? args[1] : args[0]
+        globalThis.__echoConfirmCalls = globalThis.__echoConfirmCalls || []
+        globalThis.__echoConfirmCalls.push(options)
+        return 0
+      }
+    })
     const first = await instance.firstWindow()
     first.on('pageerror', (error) => pageErrors.push(String((error && error.stack) || error)))
     first.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text())
     })
-    first.on('dialog', (dialog) => dialog.accept().catch(() => undefined))
     return first
   }
 

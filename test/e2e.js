@@ -79,6 +79,15 @@ async function launchApp(extraEnv) {
     env,
     timeout: 60000
   })
+  // 拦截 Electron 原生确认框，避免自动化测试被模态窗口阻塞；保留参数供断言。
+  await app.evaluate(({ dialog }) => {
+    globalThis.__echoConfirmCalls = []
+    dialog.showMessageBoxSync = (...args) => {
+      const options = args.length > 1 ? args[1] : args[0]
+      globalThis.__echoConfirmCalls.push(options)
+      return 0
+    }
+  })
   return app
 }
 
@@ -112,8 +121,6 @@ async function main() {
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text())
       })
-      page.on('dialog', (dialog) => dialog.accept().catch(() => undefined))
-
       await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
       await page.waitForSelector('.page--chat', { timeout: 10000 })
 
@@ -134,7 +141,7 @@ async function main() {
       assert.equal(info.title, 'Echo智能体 · 单人对话')
       assert.equal(info.brandName, 'Echo智能体')
       assert.equal(info.hasEcho, true)
-      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'chats', 'settings'])
+      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'chats', 'dialog', 'settings'])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
       assert.equal(info.requireType, 'undefined')
       assert.equal(info.processType, 'undefined')
@@ -143,6 +150,11 @@ async function main() {
       assert.equal(info.navCount, 4)
       assert.match(info.apiPill, /等待配置 API Key/)
       assert.match(info.csp, /default-src 'self'/)
+      const confirmed = await page.evaluate(() => window.Echo.confirm('确认框标题测试'))
+      assert.equal(confirmed, true)
+      const confirmCalls = await app.evaluate(() => globalThis.__echoConfirmCalls || [])
+      assert.equal(confirmCalls.at(-1).title, 'Echo-hint')
+      assert.match(confirmCalls.at(-1).message, /确认框标题测试/)
       await page.screenshot({ path: path.join(shotsDir, '01-boot.png') })
     })
 
@@ -154,6 +166,13 @@ async function main() {
         baseUrl: document.getElementById('settings-base-url').value,
         model: document.getElementById('settings-model').value,
         modelTag: document.getElementById('settings-model').tagName,
+        modelAppearance: getComputedStyle(
+          document.getElementById('settings-model')
+        ).appearance,
+        modelPickerRadius: getComputedStyle(
+          document.getElementById('settings-model'),
+          '::picker(select)'
+        ).borderTopLeftRadius,
         modelOptions: Array.from(document.getElementById('settings-model').options).map(
           (option) => option.value
         ),
@@ -165,6 +184,8 @@ async function main() {
       assert.equal(initial.baseUrl, 'https://api.deepseek.com')
       assert.equal(initial.model, 'deepseek-chat')
       assert.equal(initial.modelTag, 'SELECT')
+      assert.equal(initial.modelAppearance, 'base-select')
+      assert.equal(initial.modelPickerRadius, '16px')
       assert.deepEqual(initial.modelOptions, ['deepseek-chat', 'deepseek-reasoner'])
       assert.equal(initial.hasDatalist, false, '模型不应再是可自由输入的输入框')
       assert.equal(initial.keyBadge, '待配置')
@@ -393,11 +414,20 @@ async function main() {
         const bubble = document.querySelector('[data-streaming-bubble]')
         return bubble && bubble.textContent.trim().length >= 2
       })
-      await page.click('#chat-stop')
-      await page.waitForFunction(() =>
-        !document.querySelector('.msg--streaming') &&
-        document.getElementById('chat-stop').hidden
-      )
+      assert.equal(await page.locator('#chat-stop').count(), 0, '发送与停止应共用同一个按钮')
+      await page.waitForSelector('#chat-send.is-stop:not([disabled])')
+      assert.equal(await page.getAttribute('#chat-send', 'aria-label'), '停止生成')
+      assert.equal(await page.getAttribute('#chat-send', 'type'), 'button')
+      assert.equal(await page.locator('#chat-send svg rect').count(), 1, '停止状态应显示方块停止图标')
+      await page.click('#chat-send')
+      await page.waitForFunction(() => {
+        const button = document.getElementById('chat-send')
+        return (
+          !document.querySelector('.msg--streaming') &&
+          button.getAttribute('aria-label') === '发送' &&
+          button.type === 'submit'
+        )
+      })
       const assistantMessages = await page.locator('.msg--assistant').count()
       assert.ok(assistantMessages >= 2)
       const bubbles = await page.locator('.msg--assistant .bubble').allTextContents()
@@ -465,6 +495,27 @@ async function main() {
     await step('双人剧场：开始对谈、交替发言与提前结束', async () => {
       await page.click('[data-nav="duet"]')
       await page.waitForSelector('#duet-a')
+      const duetSelectUi = await page.evaluate(() =>
+        ['duet-a', 'duet-b'].map((id) => {
+          const element = document.getElementById(id)
+          return {
+            appearance: getComputedStyle(element).appearance,
+            pickerRadius: getComputedStyle(
+              element,
+              '::picker(select)'
+            ).borderTopLeftRadius
+          }
+        })
+      )
+      for (const item of duetSelectUi) {
+        assert.equal(item.appearance, 'base-select')
+        assert.equal(item.pickerRadius, '16px')
+      }
+      assert.equal(
+        await page.locator('.cast-pick__select .select-wrap__chevron').count(),
+        2,
+        'A/B 下拉框应有统一的圆角箭头'
+      )
       await page.fill('#duet-duration', '1')
       await page.fill('#duet-interval', '1')
       await page.click('#duet-start')
@@ -673,7 +724,6 @@ async function main() {
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text())
       })
-      page.on('dialog', (dialog) => dialog.accept().catch(() => undefined))
       await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
       await page.waitForSelector('.page--chat')
       // 重启后应能读出 2 个智能体（通过智能体库验证）

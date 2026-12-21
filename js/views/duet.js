@@ -75,7 +75,10 @@
       '      <label class="field-label" for="duet-a">智能体 A</label>' +
       '      <div class="cast-pick">' +
       '        <span class="cast-tag cast-tag--a">A</span>' +
-      '        <select id="duet-a"></select>' +
+      '        <span class="cast-pick__select">' +
+      '          <select id="duet-a"></select>' +
+      '          <span class="select-wrap__chevron" aria-hidden="true">' + Echo.icon('chevronDown', 16) + '</span>' +
+      '        </span>' +
       '      </div>' +
       '      <button class="swap-btn" type="button" id="duet-swap" title="交换 A / B" aria-label="交换两位智能体">' +
       Echo.icon('swap', 16) +
@@ -83,7 +86,10 @@
       '      <label class="field-label" for="duet-b">智能体 B</label>' +
       '      <div class="cast-pick">' +
       '        <span class="cast-tag cast-tag--b">B</span>' +
-      '        <select id="duet-b"></select>' +
+      '        <span class="cast-pick__select">' +
+      '          <select id="duet-b"></select>' +
+      '          <span class="select-wrap__chevron" aria-hidden="true">' + Echo.icon('chevronDown', 16) + '</span>' +
+      '        </span>' +
       '      </div>' +
       '    </div>' +
       '    <label class="field">' +
@@ -880,7 +886,7 @@
       element,
       beforeLeave() {
         if (runStatus !== 'running') return true
-        return window.confirm(
+        return Echo.confirm(
           '对谈还在进行中，离开会提前结束这一场。确定离开吗？'
         )
       },

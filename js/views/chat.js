@@ -90,13 +90,12 @@
       '      <form class="composer-form" id="chat-form">' +
       '        <div class="composer-box">' +
       '          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="和 TA 说点什么…"></textarea>' +
-      '          <button class="send-button" id="chat-send" type="submit" aria-label="发送">' +
+      '          <button class="send-button" id="chat-send" type="submit" aria-label="发送" title="发送">' +
       Echo.icon('send', 20) +
       '          </button>' +
       '        </div>' +
       '        <div class="composer-meta">' +
-      '          <span class="hint">Enter 发送 · Shift + Enter 换行</span>' +
-      '          <button class="btn btn-ghost btn-small" type="button" id="chat-stop" hidden>停止生成</button>' +
+      '          <span class="hint" id="chat-hint">Enter 发送 · Shift + Enter 换行</span>' +
       '        </div>' +
       '      </form>' +
       '    </div>' +
@@ -112,7 +111,7 @@
     const form = element.querySelector('#chat-form')
     const input = element.querySelector('#chat-input')
     const sendButton = element.querySelector('#chat-send')
-    const stopButton = element.querySelector('#chat-stop')
+    const hint = element.querySelector('#chat-hint')
     const composerBox = element.querySelector('.composer-box')
     const autoResize = Echo.attachAutoResize(input)
 
@@ -255,8 +254,15 @@
     }
 
     function updateSendButton() {
-      sendButton.disabled =
-        !ctx.settings.hasApiKey || !input.value.trim() || Boolean(streaming)
+      const isStreaming = Boolean(streaming)
+      const stopping = Boolean(streaming && streaming.stopping)
+      const canSend = Boolean(ctx.settings.hasApiKey) && Boolean(input.value.trim())
+      sendButton.type = isStreaming ? 'button' : 'submit'
+      sendButton.disabled = isStreaming ? stopping : !canSend
+      sendButton.classList.toggle('is-stop', isStreaming)
+      sendButton.setAttribute('aria-label', isStreaming ? '停止生成' : '发送')
+      sendButton.title = isStreaming ? '停止生成' : '发送'
+      sendButton.innerHTML = Echo.icon(isStreaming ? 'stopSolid' : 'send', 20)
     }
 
     function syncControls() {
@@ -267,8 +273,11 @@
         ? '和「' + agent.name + '」说点什么…'
         : '请先在设置中配置 API Key'
       updateSendButton()
-      stopButton.hidden = !streaming
-      stopButton.disabled = Boolean(streaming && streaming.stopping)
+      hint.textContent = streaming
+        ? streaming.stopping
+          ? '正在停止…'
+          : '正在生成… 点击右侧按钮停止'
+        : 'Enter 发送 · Shift + Enter 换行'
       agentList.querySelectorAll('.agent-pick').forEach((button) => {
         button.disabled = Boolean(streaming)
       })
@@ -481,6 +490,10 @@
             }
           }
         )
+        // 用户可能在 requestId 返回前就点了停止；此时补发 abort，避免请求继续跑。
+        if (local.requestId && (local.stopping || streaming !== local)) {
+          window.echo.ai.abort(local.requestId)
+        }
       } catch (error) {
         streaming = null
         chatError = Echo.errorMessage(error)
@@ -491,7 +504,7 @@
     function stopGeneration() {
       if (!streaming) return
       streaming.stopping = true
-      stopButton.disabled = true
+      syncControls()
       if (streaming.requestId) {
         window.echo.ai.abort(streaming.requestId)
       }
@@ -503,7 +516,7 @@
       const agent = selectedAgent()
       if (!messagesOf(selectedId).length) return
       if (
-        !window.confirm(
+        !Echo.confirm(
           '清空和「' +
             agent.name +
             '」的当前对话？这会删除本机保存的这段聊天记录。'
@@ -571,7 +584,13 @@
 
     form.addEventListener('submit', (event) => {
       event.preventDefault()
-      sendMessage()
+      if (!streaming) sendMessage()
+    })
+
+    sendButton.addEventListener('click', (event) => {
+      if (!streaming) return
+      event.preventDefault()
+      stopGeneration()
     })
 
     input.addEventListener('input', updateSendButton)
@@ -583,11 +602,9 @@
         event.keyCode !== 229
       ) {
         event.preventDefault()
-        if (!sendButton.disabled) sendMessage()
+        if (!sendButton.disabled && !streaming) sendMessage()
       }
     })
-
-    stopButton.addEventListener('click', stopGeneration)
 
     // 点击输入框外围的留白也把焦点交给 textarea。
     composerBox.addEventListener('mousedown', (event) => {
@@ -612,7 +629,7 @@
       element,
       beforeLeave() {
         if (!streaming) return true
-        return window.confirm(
+        return Echo.confirm(
           'TA 还在回复中。离开会停止这次生成，确定离开吗？'
         )
       },

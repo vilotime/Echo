@@ -174,7 +174,7 @@
 
     async function handleExport(agent, trigger) {
       showAlert('')
-      const confirmed = window.confirm(
+      const confirmed = Echo.confirm(
         '导出「' +
           agent.name +
           '」？\n\n导出的 JSON 会包含这个智能体的身份与角色设定和聊天语料，请只保存到安全的位置。'
@@ -199,7 +199,7 @@
 
     async function handleDelete(agent, trigger) {
       showAlert('')
-      const confirmed = window.confirm(
+      const confirmed = Echo.confirm(
         '删除智能体「' +
           agent.name +
           '」？\n\n此操作不可恢复，和 TA 的单人对话记录也会一起清除。'
@@ -572,7 +572,7 @@
         if (closed) return
         if (saving && !force) return
         if (!force && currentSnapshot() !== initialSnapshot) {
-          if (!window.confirm('当前编辑内容尚未保存，确定关闭吗？')) return
+          if (!Echo.confirm('当前编辑内容尚未保存，确定关闭吗？')) return
         }
 
         closed = true
@@ -664,7 +664,7 @@
       refs.sampleButton.addEventListener('click', () => {
         if (
           refs.chatLog.value.trim() &&
-          !window.confirm('要用示例语料替换当前输入吗？')
+          !Echo.confirm('要用示例语料替换当前输入吗？')
         ) {
           return
         }
