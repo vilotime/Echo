@@ -28,6 +28,8 @@
 18. **聊天页和双人剧场消息样式**：头像在上、气泡在下（头像顶端对齐消息顶部，名字和时间保留在气泡上方）；气泡四角统一使用 `var(--radius-button)`（当前 14px，与页面按钮曲率一致），不带小尾巴，也不加阴影。气泡宽度必须随内容收缩，短回复不能被名字 / 时间行或父容器撑宽（`.msg__body` / `.duet-line__body` 自身为 `align-items: flex-start`，用户气泡侧为 `flex-end`）。单人聊天里自己的气泡和头像不要同色：浅色模式气泡使用浅暖桃色 `#f0d5c4`、深色文字 `#3a281e`；深色模式气泡保持暖棕 `#4a2e22`、浅色文字 `#fdf7ed`；自己的头像使用砖橙强调色 `#a84427`。
 19. **浅色模式卡片阴影**：浅色模式下 `.panel` / `.card` 以及 `.agent-card` 悬浮时都不显示投影（`--shadow-soft`、`--shadow-lift` 在浅色下为 `none`），靠边框和底色区分层次，尤其不能有卡片下方的阴影；深色模式保留现有的柔和阴影。
 20. **API Key 状态标签**：设置页 `#settings-key-badge` 的「Key 已保存 / 待配置」使用 `.badge`，圆角使用 `var(--radius-button)`（14px），不要用 999px 胶囊；标签需要约 30px 的高度，才能实际显示 14px 的圆角曲率。
+21. **确认框适配 UI**：所有确认（删除、清空 Key、离开生成中的对话、未保存修改等）统一走异步 `Echo.confirm(message)`，渲染为应用内 `<dialog class="confirm-dialog">` 模态框，绝不使用 `window.confirm()` 或 Electron `dialog.showMessageBoxSync`。调用方必须 `await`；`beforeLeave` 可为 async，`js/app.js::navigateTo` 必须 await 它。确认框标题下和按钮上不要分隔线（`.confirm-card .modal-head` 无下边框、`.modal-foot` 无上边框且透明底），消息里的连续空行收紧成一个换行。
+22. **Microsoft Store 图标底色**：AppX 的 `uap:VisualElements BackgroundColor` 也会用于商店应用描述页的图标方框。保持与橙色图标一致的品牌橙 `#c35635`，不要改回浅色 `#f2eee5`，否则透明圆角会在商店页显示成四个白角。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -53,7 +55,7 @@ npm run test:e2e:extra      # 只跑补充边界
 node test/make-store-screenshots.js # 用虚构演示数据重新生成 store/screenshots 下的商店截图（1920×1080）
 ```
 
-**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），官方在 43.7.6 修复（backport #54462）。当前应用的确认框已经改为 `Echo.confirm()` → 主进程 Electron `dialog.showMessageBoxSync`，标题固定 `Echo-hint`；不要退回 `window.confirm()`，原生 JS 对话框标题只能是程序名。
+**Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），官方在 43.7.6 修复（backport #54462）。当前应用的确认框统一使用渲染层的 `Echo.confirm()` 应用内 `<dialog>` 模态框；不要退回 `window.confirm()`，也不要使用 Electron 原生 `dialog.showMessageBoxSync`（Windows 原生提示框无法适配界面）。
 
 `package` / `package:dir` 是 `dist` / `dist:dir` 的别名。Electron 33 在 Windows 上通过目录入口（`electron .`）启动会崩溃（0xC0000005），项目现在使用 Electron 43.10.1；`scripts/start.js` 传项目目录，让 `package.json` 里的应用名与版本正确生效（默认 userData 是 `%APPDATA%\echo-agents`），移除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox`。**重要**：Electron 在加载 `main.js` 之前就会用 userData（Chromium/crashpad）；如果默认 userData 目录不存在且当前进程不能创建它，应用会在数据目录探测逻辑运行前就退出。因此 `start.js` 在 spawn 前先探测 AppData，不可写时才传 `--user-data-dir=<项目>/.echo-data` 并设置 `ECHO_USER_DATA_DIR`；AppData 能写时绝不覆盖。`electron-builder.yml` 的 `files` 列出需要打包的文件：`main.js`、`preload.js`、`main/**/*`、`index.html`、`styles.css`、`js/**/*`、`package.json`、`LICENSE`、`PRIVACY.md`。**新增根目录运行时文件必须同步这里**。`build/` 下是打包图标资源，`test/` 是自动化测试，`scripts/` 是启动/打包包装，三者都不进 `files`。自动化测试与 `npm start` 都以 `--no-sandbox` 启动 Electron；这不影响 `webPreferences.sandbox: true`。
 
@@ -62,6 +64,7 @@ node test/make-store-screenshots.js # 用虚构演示数据重新生成 store/sc
 - `scripts/package.js`：在 Windows 上把 electron-builder 生成 NSIS 卸载器的方式从“运行只含卸载器的中间安装器”改为 electron-builder 自带的 `UninstallerReader` 直接解析中间安装器。受限环境运行 NSIS 中间安装器会报 `Error writing temporary file`，这样绕过去；最终安装包仍是同一个 electron-builder NSIS 模板。
 - `electron-builder.yml`：`electronDist: node_modules/electron/dist` 直接使用已安装的 Electron；`electronLanguages` 只保留 `zh-CN` / `en-US`；`compression: maximum`；`afterPack: scripts/afterPack.js` 删除未使用的 Windows WebGPU 扫描器 DLL（约 26 MB）。
 - 输出目录 `dist/`，当前 Windows 产物为 `Echo智能体 Setup 0.2.0.exe`、`EchoAgent-0.2.0.appx` 和 `win-unpacked/`。
+- **Microsoft Store 图标底色**：`appx.backgroundColor` 会用于商店应用描述页的图标方框，当前必须是 `#c35635`（与橙色图标一致）；若改回浅色 `#f2eee5`，图标的透明圆角会在商店页显示为四个白角。修改后需重新运行 `npm run dist:appx` 并上传新包。
 - **Microsoft Store**：产品类型是 MSIX/PWA，但商店也接受 electron-builder AppX target 生成的 `.appx`。`electron-builder.yml` 的 `appx` 身份直接取自 Partner Center 的 Product identity：`identityName: vilotime.Echo`、`publisher: CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、`publisherDisplayName: vilotime`、Store ID `9PCJB7Z59RZG`。修改时必须和 Partner Center 完全一致，不能使用 package.json 的 name 或 `CN=ms` 占位值。AppX 图标在 `build/appx/`，用 `build/make-icon.py` 从同一品牌图标生成。Store 包保持未签名，上传到 Partner Center 后由 Microsoft 签名；`npm run dist:appx` 使用 `scripts/package.js --win appx --x64`。上传 Pages 后还要在 Device family availability 勾选 **Windows 10/11 Desktop**。
 
 ## 2. 目录与职责
@@ -99,6 +102,7 @@ test/
   test-main.js          测试入口：设置隔离的 userData 后加载真实 main.js
   e2e.js                主流程端到端测试
   e2e-extra.js          补充边界测试
+  confirm-helper.js     测试用：自动点击应用内确认框的「确定」
   make-store-screenshots.js 用虚构演示数据生成 store/screenshots 下的商店截图（手动运行，不进测试）
 scripts/
   start.js              npm start：移除 ELECTRON_RUN_AS_NODE、以项目目录为入口、带 --no-sandbox
@@ -120,9 +124,9 @@ AGENTS.md               本文件
 
 - 页面工厂：`Echo.views.<page>(ctx) -> { element, mounted?, beforeLeave?, destroy? }`。`mounted()` 在 `app.js` 把元素插入 `#page-root` 之后调用，适合做依赖已挂载 DOM 的滚动/测量/聚焦；离开前 `beforeLeave()`，离开时 `destroy()`。
 - 四个页面：`chat`、`duet`、`agents`、`settings`。
-- `js/app.js` 的 `navigateTo(page, options)`：
+- `js/app.js` 的 `navigateTo(page, options)` 是 async：
   1. 验证目标页面；
-  2. 当前页面 `beforeLeave()` 返回 `false` 则取消导航；
+  2. 当前页面 `await beforeLeave()` 返回 `false` 则取消导航；等待期间页面被替换则放弃本次导航；
   3. 当前页面 `destroy()`；
   4. 清空 `#modal-root`；
   5. 设置 `state.page`、更新侧边栏、挂载新页面。
@@ -204,7 +208,7 @@ const [agents, settings, threads] = await Promise.all([
 
 - 见 `js/views/chat.js`。使用 `Echo.historyStore` 按话题保存：索引在 `history/index.json`，消息在 `history/threads/<threadId>.json`。每次追加用户消息、助手完整回复、停止时的部分回复后保存完整消息快照；保存队列按话题串行，避免旧快照覆盖新消息。
 - 单人页是三栏结构（左中右）：左侧 `.agent-rail` 智能体列表（`#chat-agent-list`），中间 `.topic-rail` 话题列表（`#chat-topic-list`），右侧 `.chat-panel`。三栏共用同一个 `.chat-layout.panel`，内部用竖线分隔，不要拆成三个独立面板。左列点击智能体只切换当前对象；中列只显示当前智能体的话题，顶部「新话题」创建空草稿。不要改成单列内嵌折叠树，也不要恢复智能体下拉菜单。
-- 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）；中间列有 `TOPICS` 标题、话题数量、`#chat-new-topic` 和话题列表。话题标题初始取第一条用户消息截断（纯字符串）；新话题收到第一条助手回复后，主进程会用当前模型总结一个简短标题并只更新索引标题，成功后只刷新话题列表/头部，不重绘消息滚动区。标题总结只发送首条 user 消息与首条 assistant 消息（各截断约 1,500 字），不发送身份与角色、语料或其余历史；用户手动重命名、标题已不是回退标题、或话题已删除时不得覆盖。旧话题、迁移话题和已有话题不自动改标题。支持打开、切换、内联重命名、删除（确认框标题仍为 `Echo-hint`）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
+- 左列显示智能体头像、名称和话题数量，合并显示已删除智能体（只读）和话题列表。话题标题初始取第一条用户消息截断（纯字符串）；新话题收到第一条助手回复后，主进程会用当前模型总结一个简短标题并只更新索引标题，成功后只刷新话题列表/头部，不重绘消息滚动区。标题总结只发送首条 user 消息与首条 assistant 消息（各截断约 1,500 字），不发送身份与角色、语料或其余历史；用户手动重命名、标题已不是回退标题、或话题已删除时不得覆盖。旧话题、迁移话题和已有话题不自动改标题。支持打开、切换、内联重命名、删除（需确认）。当前空草稿用 `.topic-pick--draft` 表示，在发出第一条消息前不写盘。
 - 选中的智能体/话题行在 hover 时必须保持选中底色，不能变成白色：`.agent-pick.is-active:hover` / `.topic-pick.is-active:hover` 与对应选中规则使用同一组 `--selected-bg` / `--selected-border`。未选中的行 hover 使用与侧栏相同的浅色反馈（`--rail-hover-bg` 复用 `--sidebar-hover-bg`），不要更白。切换已读话题时优先用 `Echo.historyStore.peekThread(id)` 同步渲染；智能体/话题行在 `pointerover` / `focusin` 时预取目标消息，避免 `.chat-loading` 闪一下。
 - 消息布局：`.msg` 使用 `align-items: flex-start`，头像在上、气泡在下（名字和时间仍在气泡上方）；`.bubble` 四角统一 `var(--radius-button)`（14px），不要保留一角的 `6px` 小尾巴，也不加阴影。`.msg__body` 默认 `align-items: flex-start`，用户侧为 `flex-end`，这样智能体的短回复气泡会按内容收缩，不会被更长的时间/名字行撑宽。用户气泡和头像不同色：浅色模式气泡 `#f0d5c4`（深色文字 `#3a281e`），深色模式气泡保持 `#4a2e22`（浅色文字 `#fdf7ed`），头像使用 `#a84427`。
 - 流式生成或话题加载期间禁用智能体切换、话题切换和新建话题；删除当前话题后回到该智能体最近的话题或新草稿。智能体删除后，其条目仍出现在左列并标为「已删除」，中列只显示历史话题，不能发送或新建；保留的智能体快照只含名称/emoji/底色，不复制上传的头像 data URL，避免 index 被多份大头像撑大。
@@ -215,7 +219,7 @@ const [agents, settings, threads] = await Promise.all([
 - 单一发送/停止按钮与输入框禁用状态由 `updateSendButton()` / `syncControls()` 统一处理。
 - 没有 API Key 时输入框禁用，顶部显示设置引导。
 - 输入框由 `js/utilities.js::attachAutoResize` 自动增高（CSS `min-height: 38px`，上限 160px）。必须等元素挂载到文档后再测量 `scrollHeight`（`input` / `focus` / `queueMicrotask`），不要改回在视图工厂里同步测量：那时元素还在文档外，`scrollHeight` 为 0，会把空输入框压到 min-height 并出现内部滚动条，看起来像“输不进去”。`test/e2e.js` 有空输入框 `clientHeight >= scrollHeight` 的断言。发送消息、停止生成、切换智能体/话题、关闭错误提示、点击「新话题」后、页面首次挂载后都会把焦点还给输入框（点击 composer-box 的留白也聚焦），不要去掉。统一用 `focusInputSoon()`（同步 + `setTimeout` + `requestAnimationFrame`），处理点击后焦点落到按钮、原生对话框关闭后焦点恢复、以及视图工厂里元素尚未挂载时同步 `focus()` 无效的问题。`test/e2e.js` 有进入对话页和点击新话题后焦点/直接输入的断言。
-- 确认框统一走 `Echo.confirm(message)`（`js/utilities.js`），经 preload 的 `window.echo.dialog.confirm` 同步调用主进程 `dialog.showMessageBoxSync`；标题固定 `Echo-hint`，按钮是「确定 / 取消」。不要改用 `window.confirm()`（标题无法自定义）。
+- 确认框统一走 `Echo.confirm(message)`（`js/utilities.js`，返回 `Promise<boolean>`）：渲染为应用内 `<dialog class="confirm-dialog">`，背景遮罩用 `::backdrop`，内容区复用 `.modal.confirm-card`，标题「请确认」，按钮「取消 / 确定」。不要使用 `window.confirm()` 或 Electron 原生 `dialog.showMessageBoxSync`。调用方必须 `await`；`beforeLeave` 可为 async，`app.js::navigateTo` 会 await 它。确认框标题下和按钮上不要分隔线（`.confirm-head` 无下边框、`.modal-foot` 无上边框且透明底）。
 - 离开页面时 `destroy()` 中止正在进行的请求；`beforeLeave` 先确认。
 
 ### 3.7 双人剧场（`js/views/duet.js`）
@@ -234,6 +238,8 @@ const [agents, settings, threads] = await Promise.all([
 - `currentThreadId`：当前场次在 `history` 中的 id；`starting`、`historyViewing`、`historyThread` 等用于保存和只读回放。
 
 面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。导演台的时长说明 `.hint` 与底部说明 `.console-footnote` 字号一致（11.5px）。双人剧场的对白 `.duet-line` 同样头像在上、气泡在下，`.bubble` 圆角使用统一的 `var(--radius-button)`（14px），不带小尾巴。
+
+对白滚动：每次渲染对白、流式更新草稿、显示/隐藏结束提示、进入/退出历史回放后都要滚到最低端。`scrollTranscriptToBottom()` 先立即设置 `scrollTop`，再用 `requestAnimationFrame` 在布局完成后补一次；不要删掉这些调用，也不要只保留同步设置，否则结束提示出现压缩对白区高度时滚动条会停在一半。
 
 所有页面共用同一个 `.page` 的 `page-in` 动画，不要给双人剧场另加位移/缩放或延迟动画。已知某台测试笔记本在**电池供电**时，GPU 调度/节能会让第一次切页的首帧合成变慢，出现空白帧；**插电时正常**。关闭硬件加速也会暂时正常，但滚动会明显变卡，所以不要用 `--disable-gpu`、`app.disableHardwareAcceleration()`、启动预热或暂停动画来规避；根因在电源/GPU 调度，不在页面合并或动画代码。合并后的双人面板仍是一体式 `.duet-layout.panel`，不要改回两个独立面板。
 
@@ -364,7 +370,6 @@ const [agents, settings, threads] = await Promise.all([
 | 中止 AI 请求 | `echo:ai:abort` | invoke(requestId) → boolean |
 | AI 流式事件 | `echo:ai:event` | 主进程 → 渲染层 |
 | 打开数据目录 | `echo:app:open-data-dir` | invoke → `{ok, error?}` |
-| 确认弹窗 | `echo:dialog:confirm` | sendSync(message) → boolean，标题 `Echo-hint` |
 
 `preload.js` 暴露：
 
@@ -374,8 +379,7 @@ window.echo = {
   history: { list, get, save, rename, autoTitle, remove },
   settings: { get, save, theme, test },
   ai: { start(payload, handlers) -> requestId, abort(requestId) },
-  app: { openDataDir },
-  dialog: { confirm(message) }
+  app: { openDataDir }
 }
 ```
 
@@ -546,6 +550,7 @@ API 地址规范化（`main/api-url.js`）：
 - 系统窗口标题栏（Windows 顶栏）整体隐藏，应用图标和文字都不显示，仅保留右上角原生窗口控制按钮；Windows / Linux 使用 `titleBarStyle: 'hidden'` + 透明 `titleBarOverlay`，顶部 `.window-drag` 提供拖拽区域。窗口标题固定为「Echo智能体」供任务栏和 Alt+Tab 显示；不要恢复原生标题栏、按页面设置 `document.title`，也不要在渲染层写回 `Echo智能体 · 单人对话 / 设置` 这类标题。
 - 浅色模式下 `.panel` / `.card` 不显示阴影，`.agent-card:hover` 也不添加投影；`--shadow-soft` / `--shadow-lift` 在浅色根变量中设为 `none`，深色变量保持柔和阴影。
 - 设置页 API Key 状态标签 `.badge` 使用 `var(--radius-button)`（14px）圆角并保持约 30px 高度，不要改回 999px 胶囊。
+- 确认框 `.confirm-dialog` 使用 `<dialog>` + `::backdrop` 居中，内部是 `.modal.confirm-card`。标题下和按钮上都不能有分隔线：`.confirm-card .modal-head` 去掉下边框，`.modal-foot` 去掉上边框并保持透明底。按钮顺序是「取消 / 确定」。
 - 文案中文，语气克制，不夸大。
 - 不要承诺“完全等同于本人”或“绝不上传”；语料确实会发送给 DeepSeek。
 - 智能体库必须保留添加、删除、导入、导出入口；标题和导航使用「智能体库」。
@@ -559,25 +564,25 @@ API 地址规范化（`main/api-url.js`）：
 
 `npm run test:e2e` 已覆盖并通过：
 
-- 启动初始化、页面加载、`window.echo` 暴露面、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；系统标题栏为无框模式（`document.title` 与 `BrowserWindow.getTitle()` 都固定为「Echo智能体」，切到设置页后仍不变），窗口控制覆盖层可见且顶部 `.window-drag` 为 `drag` 区域，界面品牌名仍是「Echo智能体」；
-- 设置保存、外观与 API 同列且外观位于 API 上方并保持紧凑、API 卡片底部无大块留白、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；确认弹窗调用 Electron `dialog.showMessageBoxSync` 时标题为 `Echo-hint`；
+- 启动初始化、页面加载、`window.echo` 暴露面（不再包含原生 `dialog` 接口）、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；系统标题栏为无框模式（`document.title` 与 `BrowserWindow.getTitle()` 都固定为「Echo智能体」，切到设置页后仍不变），窗口控制覆盖层可见且顶部 `.window-drag` 为 `drag` 区域，界面品牌名仍是「Echo智能体」；确认框为应用内 `<dialog>`（`aria-modal`、标题「请确认」、消息、取消/确定按钮，按钮 14px 圆角，标题下与按钮上均无分隔线，消息连续空行收敛为一个换行），取消返回 `false`、确定返回 `true`；
+- 设置保存、外观与 API 同列且外观位于 API 上方并保持紧凑、API 卡片底部无大块留白、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；
 - 外观与界面：默认 `theme: 'system'` 且 `nativeTheme.themeSource === 'system'`；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；浅色模式卡片阴影为 `none`，深色模式卡片仍保留柔和阴影；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角、暖色墨底和鼠尾草色小圆点；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、JSON v1 导出/导入、非法 JSON 与错误版本导入被拒绝、删除智能体后历史仍保留并可只读打开；
 - 单人对话：左中右三栏（智能体列、话题列、聊天列）的位置关系，三栏共用同一个 `.panel` 且列间距为 0；所有按钮使用统一的 14px 圆角；流式回复、发送与停止共用同一个按钮（生成中显示停止图标并返回发送状态）、停止生成保留部分内容、API 500 错误提示、空回复提示；首条助手回复后发起标题总结请求（首轮首条消息、`max_tokens` 128、不照抄首条消息；reasoner 也不发送 `temperature`），标题写入历史索引且旧话题/已有话题不重复触发；头像在上、气泡在下，气泡圆角统一为 14px，无小尾巴、无阴影；智能体短回复气泡随内容收缩，不被名字/时间行撑宽；浅色模式用户气泡为浅暖桃色、深色文字，深色模式保持暖棕气泡、浅色文字，头像与气泡异色；选中的智能体/话题行 hover 保持底色不变白，未选中行 hover 使用与侧栏相同的浅色反馈；每个智能体各有独立话题并保存到 `history`，旧话题不清空，新话题草稿不提前写盘，点击新话题后输入框保持焦点/可直接输入，话题可切换、重命名、删除；进入页面时输入框自动聚焦、输入框空态无内部滚动条、打开/切换/返回对话页时定位到最新消息、页面刷新后记录仍在；不再显示语料字数；
-- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，历史场次弹窗纵向铺满可用高度；页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头，选择框与 picker 同宽、间距 6px；导演台两段小字提示字号一致；倒计时框沿用舞台背景、使用细边框且无阴影；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；对白头像在上、气泡在下，气泡圆角统一为 14px、无小尾巴、无阴影；
+- 双人剧场：首句无等待、按发言间隔交替、提前结束、到点自动结束、结束后不再追加发言、无 Key 时禁用开始并提示；导演台和舞台共用同一个 `.panel` 且列间距为 0，所有按钮使用 14px 圆角；每场保存为 `history` 的 `duet` 场次，历史场次弹窗纵向铺满可用高度；页头历史列表可只读回放并恢复当前舞台，回放时开始按钮禁用；A/B 下拉框同样为 `base-select` + 16px 圆角 picker 和自定义圆角箭头，选择框与 picker 同宽、间距 6px；导演台两段小字提示字号一致；倒计时框沿用舞台背景、使用细边框且无阴影；舞台 B 人物卡与 A 镜像（B 角标在右上、A 在左上）；导演台交换按钮与 A/B 选择框的垂直中点对齐；对白头像在上、气泡在下，气泡圆角统一为 14px、无小尾巴、无阴影；到点自动结束后结束提示出现时对白区滚动条仍停在最底部；
 - 旧版 `chats.json` 首次启动迁移为单人话题（标题/消息/快照正确，原文件保留）；异常退出遗留的 `running` 双人场次在重启时标记为 `interrupted`，已有对白保留；
 - 提示词防护：语料里的 `</sample_messages>` 被转义、注入规则仍保留、上下文裁剪上限、HTML 转义；按「说话人：内容」只提取本人发言，覆盖显式「语料中的你」、未填写时识别「我」、身份不匹配回退、智能体名称回退、多别名、朴素语料/无本人标签时回退原始语料；
 - 阻止顶层导航到本地 `file://` 页面（拖入文件等同类导航也会被阻止）；
 - 应用重启后智能体数据仍在；导出 JSON 的 `generator` 是 `Echo智能体`。
 - 隐私政策与许可证随源码和应用包分发；`LICENSE` 为 MIT。
 
-确认弹窗：自动化测试在 `launchApp` / `attach` 中替换主进程 `dialog.showMessageBoxSync`，记录并断言标题 `Echo-hint` 后自动返回「确定」。不要再依赖 Playwright 的 `dialog` 事件（它只捕获 `window.alert/confirm`）；测试中也不应再出现 `window.confirm()`。
+确认弹窗：测试通过 `test/confirm-helper.js` 注入的 MutationObserver 自动点击应用内 `<dialog>` 的「确定」，不拦截或替换主进程原生对话框；专门步骤会关闭自动点击，检查 `<dialog>` 的标题、消息、按钮、圆角、无上下分隔线，以及取消/确定的返回值。不要再依赖 Playwright 的 `dialog` 事件（它只捕获 `window.alert/confirm`）；测试中也不应再出现 `window.confirm()` 或 `dialog.showMessageBoxSync`。
 
 `npm start` 已实测启动成功。在默认 `%APPDATA%\echo-agents` 不可写的受限环境中，`scripts/start.js` 会在启动 Electron 前探测到并传递 `--user-data-dir=<项目>/.echo-data`；此时窗口正常打开（系统标题栏隐藏、无图标和文字，窗口标题为「Echo智能体」），通过 CDP 调用 `window.echo.settings.save` 能写入 `settings.json` 与 `secrets.json`（`secrets.json` 为 safeStorage 密文）。AppData 可写时仍优先使用 `%APPDATA%\echo-agents`。注意：Chromium 在加载 `main.js` 前就需要可写的 userData，所以仅靠 `main.js` 的回退不够，启动包装器必须先处理。
 
-打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,211,780 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`；最终打包版在单人对话和设置页的 `document.title` 与 `BrowserWindow.getTitle()` 均固定为「Echo智能体」，Window Controls Overlay 可见且顶部 `.window-drag` 为 `drag` 区域。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
+打包：`npm run dist` 已成功生成 `dist/Echo智能体 Setup 0.2.0.exe`（92,212,536 字节，约 87.9 MiB，Electron 43.10.1，未签名）与 `dist/win-unpacked/`。`scripts/package.js` 绕开运行 NSIS 中间安装器、改用 `UninstallerReader` 提取卸载器；此前该步骤在当前环境报 `Error writing temporary file`。产物瘦身后仅保留 `zh-CN`/`en-US` locale、`compression: maximum`，`afterPack` 删除 `dxcompiler.dll` / `dxil.dll`；早期把安装包从约 97 MB 降到 83 MB，升级 Electron 后当前约 87.9 MB。`dist/win-unpacked` 已用 Playwright 从当前中文路径真实启动验证：`version` 为 0.2.0、userData 指向隔离测试目录且可由 `ECHO_USER_DATA_DIR` 控制、`window.Echo` / `window.echo.history` 与四个导航入口正常、设置页版本与外观选项正常、无 `title` 悬浮提示、首次切入双人剧场仍运行 `page-in`；最终打包版在单人对话和设置页的 `document.title` 与 `BrowserWindow.getTitle()` 均固定为「Echo智能体」，Window Controls Overlay 可见且顶部 `.window-drag` 为 `drag` 区域。早期 Electron 版本曾出现中文路径下以 `0xC0000005` 退出的情况；当前 Electron 43.10.1 实测可从中文路径启动。此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）；0.2.0 的 NSIS 安装/卸载和商店安装仍待验证。
 
-Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,634,683 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`）。此前尝试解包/阅读清单检查通过。尚未上传 Partner Center，因此商店安装与启动仍待验证。
+Microsoft Store 包：`npm run dist:appx` 已成功生成 `dist/EchoAgent-0.2.0.appx`（133,635,753 字节，约 127.4 MiB，未签名；`Identity Name=vilotime.Echo`、Publisher `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`、版本 `0.2.0.0`；清单确认包含 `runFullTrust`，内置程序仍为 `Echo智能体.exe`，`BackgroundColor="#c35635"`）。此前尝试解包/阅读清单检查通过。本环境无法验证 Partner Center 上传后的商店安装与启动；图标底色修复需要在 Partner Center 重新上传新包后才会在商店页生效。
 
 仍未验证：
 

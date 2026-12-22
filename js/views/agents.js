@@ -174,7 +174,7 @@
 
     async function handleExport(agent, trigger) {
       showAlert('')
-      const confirmed = Echo.confirm(
+      const confirmed = await Echo.confirm(
         '导出「' +
           agent.name +
           '」？\n\n导出的 JSON 会包含这个智能体的身份与角色设定和聊天语料，请只保存到安全的位置。'
@@ -199,7 +199,7 @@
 
     async function handleDelete(agent, trigger) {
       showAlert('')
-      const confirmed = Echo.confirm(
+      const confirmed = await Echo.confirm(
         '删除智能体「' +
           agent.name +
           '」？\n\n此操作不可恢复。已有的话题和双人场次会保留为只读历史，可在单人对话中逐个删除。'
@@ -277,6 +277,7 @@
       let saving = false
       let avatarBusy = false
       let closed = false
+      let closePromptPending = false
       let formError = ''
 
       const previousFocus = document.activeElement
@@ -567,11 +568,21 @@
         }
       }
 
-      function closeEditor(force) {
+      async function closeEditor(force) {
         if (closed) return
         if (saving && !force) return
         if (!force && currentSnapshot() !== initialSnapshot) {
-          if (!Echo.confirm('当前编辑内容尚未保存，确定关闭吗？')) return
+          if (closePromptPending) return
+          closePromptPending = true
+          let confirmed = false
+          try {
+            confirmed = await Echo.confirm('当前编辑内容尚未保存，确定关闭吗？')
+          } finally {
+            closePromptPending = false
+          }
+          if (!confirmed) return
+          if (closed) return
+          if (saving && !force) return
         }
 
         closed = true
@@ -592,18 +603,20 @@
 
       function onKeyDown(event) {
         if (event.key === 'Escape') {
+          // 确认框自己处理 Esc；不要让它顺带触发编辑器的未保存确认。
+          if (document.querySelector('dialog.confirm-dialog[open]')) return
           event.preventDefault()
-          closeEditor(false)
+          void closeEditor(false)
         }
       }
 
       overlay.addEventListener('mousedown', (event) => {
-        if (event.target === overlay) closeEditor(false)
+        if (event.target === overlay) void closeEditor(false)
       })
       document.addEventListener('keydown', onKeyDown)
 
-      refs.close.addEventListener('click', () => closeEditor(false))
-      refs.cancelButton.addEventListener('click', () => closeEditor(false))
+      refs.close.addEventListener('click', () => void closeEditor(false))
+      refs.cancelButton.addEventListener('click', () => void closeEditor(false))
       refs.saveButton.addEventListener('click', () => void saveAgent())
 
       refs.emojiRow.addEventListener('click', (event) => {
@@ -660,10 +673,10 @@
         updatePreview()
       })
 
-      refs.sampleButton.addEventListener('click', () => {
+      refs.sampleButton.addEventListener('click', async () => {
         if (
           refs.chatLog.value.trim() &&
-          !Echo.confirm('要用示例语料替换当前输入吗？')
+          !(await Echo.confirm('要用示例语料替换当前输入吗？'))
         ) {
           return
         }

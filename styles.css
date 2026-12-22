@@ -1318,6 +1318,65 @@ html.has-window-controls-overlay .window-drag {
   margin-left: auto;
 }
 
+/* 应用内确认框：使用带 ::backdrop 的 <dialog>，外观沿用编辑弹窗。 */
+dialog.confirm-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: auto;
+}
+
+dialog.confirm-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.confirm-dialog::backdrop {
+  background: rgba(27, 23, 19, 0.54);
+  backdrop-filter: blur(5px);
+  animation: fade-in 0.18s ease both;
+}
+
+.confirm-card {
+  width: min(440px, 100%);
+  max-height: calc(100vh - 48px);
+}
+
+/* 确认框不沿用编辑弹窗上下两条分隔线，保持简洁。 */
+.confirm-card .modal-head {
+  padding-bottom: 10px;
+  border-bottom: 0;
+}
+
+.confirm-card .modal-body {
+  padding-top: 0;
+}
+
+.confirm-card .modal-foot {
+  padding-top: 8px;
+  border-top: 0;
+  background: transparent;
+}
+
+.confirm-message {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .modal-error {
   flex: 1 1 260px;
   margin: 0;

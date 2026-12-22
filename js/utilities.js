@@ -67,24 +67,104 @@
       .replace(/^(?:Error|ApiError):\s*/, '')
   }
 
+  let confirmQueue = Promise.resolve()
+  let confirmSequence = 0
+
+  function openConfirmDialog(message) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || !document.body) {
+        resolve(false)
+        return
+      }
+
+      const text = String(message == null ? '' : message)
+      const sequence = ++confirmSequence
+      const titleId = 'echo-confirm-title-' + sequence
+      const messageId = 'echo-confirm-message-' + sequence
+      const dialog = document.createElement('dialog')
+      dialog.className = 'confirm-dialog'
+      dialog.setAttribute('aria-modal', 'true')
+      dialog.setAttribute('aria-labelledby', titleId)
+      dialog.setAttribute('aria-describedby', messageId)
+      dialog.innerHTML =
+        '<section class="modal confirm-card">' +
+        '  <header class="modal-head confirm-head">' +
+        '    <div>' +
+        '      <p class="eyebrow">CONFIRM</p>' +
+        '      <h2 id="' + titleId + '">请确认</h2>' +
+        '    </div>' +
+        '  </header>' +
+        '  <div class="modal-body confirm-body">' +
+        '    <p class="confirm-message" id="' + messageId + '"></p>' +
+        '  </div>' +
+        '  <footer class="modal-foot">' +
+        '    <div class="modal-foot__actions">' +
+        '      <button class="btn btn-ghost" type="button" data-confirm-cancel>取消</button>' +
+        '      <button class="btn btn-primary" type="button" data-confirm-ok>确定</button>' +
+        '    </div>' +
+        '  </footer>' +
+        '</section>'
+      // 确认框空间小，消息里的空行收紧成一个换行，避免句子之间出现大段空白。
+      dialog.querySelector('.confirm-message').textContent = text
+        .replace(/\n{2,}/g, '\n')
+        .trim()
+      document.body.appendChild(dialog)
+
+      let settled = false
+      function finish(result) {
+        if (settled) return
+        settled = true
+        dialog.removeEventListener('cancel', onCancel)
+        dialog.removeEventListener('click', onBackdropClick)
+        dialog.removeEventListener('keydown', stopEscapeBubble)
+        if (dialog.open) dialog.close()
+        dialog.remove()
+        resolve(result)
+      }
+      function onCancel(event) {
+        event.preventDefault()
+        finish(false)
+      }
+      function onBackdropClick(event) {
+        if (event.target === dialog) finish(false)
+      }
+      function stopEscapeBubble(event) {
+        if (event.key === 'Escape') event.stopPropagation()
+      }
+
+      dialog.addEventListener('cancel', onCancel)
+      dialog.addEventListener('click', onBackdropClick)
+      dialog.addEventListener('keydown', stopEscapeBubble)
+      dialog
+        .querySelector('[data-confirm-cancel]')
+        .addEventListener('click', () => finish(false))
+      dialog
+        .querySelector('[data-confirm-ok]')
+        .addEventListener('click', () => finish(true))
+
+      try {
+        dialog.showModal()
+      } catch (error) {
+        console.error('[echo] 确认框打开失败：', error)
+        finish(false)
+        return
+      }
+      dialog.querySelector('[data-confirm-ok]').focus()
+    })
+  }
+
   /**
-   * 系统提示框统一通过主进程的 Electron dialog 显示，标题固定为 Echo-hint。
-   * 不走 window.confirm：原生 JS 对话框的标题只能是程序名，无法设置。
+   * 应用内确认框。返回 Promise<boolean>，等待用户选择；绝不使用系统原生对话框。
+   * 连续请求按顺序排队，避免同时叠出多个模态层。
    */
   function confirmDialog(message) {
-    const text = String(message == null ? '' : message)
-    try {
-      if (
-        window.echo &&
-        window.echo.dialog &&
-        typeof window.echo.dialog.confirm === 'function'
-      ) {
-        return Boolean(window.echo.dialog.confirm(text))
-      }
-    } catch (error) {
-      console.error('[echo] 确认弹窗调用失败：', error)
+    if (typeof document === 'undefined' || !document.body) {
+      return Promise.resolve(false)
     }
-    return window.confirm(text)
+    const run = () => openConfirmDialog(message)
+    const result = confirmQueue.then(run, run)
+    confirmQueue = result.catch(() => false)
+    return result
   }
 
   function safeColor(value) {

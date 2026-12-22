@@ -25,8 +25,7 @@ const CHANNELS = {
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
-  appOpenDataDir: 'echo:app:open-data-dir',
-  dialogConfirm: 'echo:dialog:confirm'
+  appOpenDataDir: 'echo:app:open-data-dir'
 }
 
 /** requestId -> handlers */
@@ -161,20 +160,6 @@ const api = {
   },
   app: {
     openDataDir: () => ipcRenderer.invoke(CHANNELS.appOpenDataDir)
-  },
-  dialog: {
-    confirm(message) {
-      try {
-        return Boolean(
-          ipcRenderer.sendSync(
-            CHANNELS.dialogConfirm,
-            String(message == null ? '' : message)
-          )
-        )
-      } catch {
-        return false
-      }
-    }
   }
 }
 

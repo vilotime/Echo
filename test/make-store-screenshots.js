@@ -10,6 +10,7 @@ const fsp = require('node:fs/promises')
 const http = require('node:http')
 const path = require('node:path')
 const { _electron: electron } = require('playwright-core')
+const { installConfirmAutoAcceptOnPage } = require('./confirm-helper')
 
 const projectDir = path.resolve(__dirname, '..')
 const electronExe = require('electron')
@@ -475,10 +476,8 @@ async function main() {
   let page = null
 
   try {
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBoxSync = () => 0
-    })
     page = await app.firstWindow()
+    await installConfirmAutoAcceptOnPage(page)
     page.on('pageerror', (error) => console.error('[store-shot] page error:', error))
     page.on('console', (message) => {
       if (message.type() === 'error') {

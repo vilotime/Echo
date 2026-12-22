@@ -19,6 +19,7 @@ Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用
 - 头像支持上传 PNG / JPEG / WebP（自动裁成正方形、压缩为 512px WebP），也可以使用 emoji / 名字首字加底色。
 - 界面中的所有按钮和底部提示条使用统一的 14px 圆角；颜色选择圆点保持圆形。界面不显示浏览器原生的鼠标悬浮提示（不使用 `title` 属性，图标按钮保留无障碍 `aria-label`）。
 - 系统窗口标题栏（Windows 顶栏）整体隐藏，应用图标和文字都不显示；右上角保留原生最小化 / 最大化 / 关闭按钮，顶部留有一条透明拖拽区域。窗口标题固定为「Echo智能体」，任务栏和 Alt+Tab 会显示这个名称。
+- 所有确认框（删除、清空 API Key、离开生成中的对话、未保存修改等）都使用应用内模态框，不再弹 Windows 原生消息框。确认框保持简洁：标题下方和按钮上方都没有分隔线，消息里句子之间的空行收紧为一个换行，按钮使用统一的 14px 圆角。
 - 浅色模式下所有卡片不显示阴影，仅用边框和底色区分层次；深色模式保留柔和阴影。
 - 底部成功提示使用暖色墨底、鼠尾草色小圆点和细边框，错误提示使用暗红底和浅红小圆点，不再使用整条绿色胶囊。
 - 聊天页的智能体 / 话题列表中，未选中的行悬浮时使用与侧栏相同的浅色反馈；选中行悬浮保持选中底色。
@@ -55,6 +56,7 @@ Echo智能体是一个基于 **DeepSeek API** 的个人智能体 Electron 应用
 - 选择两个不同的智能体，可以设置话题 / 场景（可选）。导演台和右侧舞台合在同一个大面板里，中间用竖线分隔。
 - 智能体 A/B 选择框展开后的列表与选择框同宽、间距 6px，和设置页的模型下拉框一致。
 - 双人剧场的对白同样是头像在上、气泡在下，气泡圆角与页面按钮一致（统一 14px），不带小尾巴，也不加阴影。
+- 对白区的滚动位置始终跟随最新一句；对谈结束、结束提示出现后也会保持在最底部，不会让最后一句话被截掉半截。
 - 中间倒计时框沿用舞台背景，只保留细边框和随主题变化的时间文字，不单独铺底色、不加阴影；显示器窗口较窄时会随中间列和字号一起收缩。
 - 导演台里的时长说明和底部「对谈内容会发送给 DeepSeek API…」提示使用相同字号。
 - **对谈时长**：1–60 分钟；**发言间隔**：1–120 秒。
@@ -155,7 +157,7 @@ npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
 - 精简：只保留 `zh-CN` / `en-US` 语言包、7z 最大压缩，并在 `scripts/afterPack.js` 删除纯 2D 界面用不到的 `dxcompiler.dll` / `dxil.dll`。早期版本把安装包从约 97 MB 降到约 83 MB；升级到 Electron 43.10.1 后当前 Windows 安装包约 88 MB。
-- 当前产物：`dist/Echo智能体 Setup 0.2.0.exe`（约 88 MB，未签名）、`dist/EchoAgent-0.2.0.appx`（约 127 MB，未签名，Store 用）和 `dist/win-unpacked/`。当前 0.2.0 打包版已用 Playwright 从 `dist/win-unpacked` 真实启动验证（版本、隔离数据目录和渲染层桥接正常）；此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）。**0.2.0 尚未在全新系统上完成安装/卸载测试**，`.appx` 尚未上传到 Partner Center 做商店安装验证。
+- 当前产物：`dist/Echo智能体 Setup 0.2.0.exe`（约 88 MB，未签名）、`dist/EchoAgent-0.2.0.appx`（约 127 MB，未签名，Store 用）和 `dist/win-unpacked/`。当前 0.2.0 打包版已用 Playwright 从 `dist/win-unpacked` 真实启动验证（版本、隔离数据目录和渲染层桥接正常）；此前 0.1.0 已在用户 Windows 11 机器上实际安装验证（无 SmartScreen/NSIS 报错）。**0.2.0 尚未在全新系统上完成安装/卸载测试**；Microsoft Store 页面需重新上传包含最新图标底色的 AppX 后更新。
 - 当前 Electron 43.10.1 版本已在含中文的临时目录中实测可直接运行 `dist/win-unpacked/Echo智能体.exe`；如果仍遇到启动即退出，可将整个 `win-unpacked` 目录复制到纯 ASCII 路径排查。
 
 **Microsoft Store（MSIX/PWA 产品类型）：**
@@ -163,6 +165,7 @@ npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 - Partner Center 产品身份已写入 `electron-builder.yml` 的 `appx` 配置：`Package/Identity/Name` = `vilotime.Echo`，`Package/Identity/Publisher` = `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`，`PublisherDisplayName` = `vilotime`，Store ID 为 `9PCJB7Z59RZG`。这些值必须与 Partner Center 完全一致，否则会报包标识无效。
 - 构建命令是 `npm run dist:appx`，使用 electron-builder 的 AppX target。商店的 MSIX/PWA 产品接受 `.appx`；不需要 Package URL、安装参数或自备代码签名证书。不要在本地上传前签名，Store 审核通过后会用 Microsoft 证书重新签名。
 - 在 Partner Center 的 Packages 页上传 `dist/EchoAgent-0.2.0.appx`；在 **Device family availability** 中至少勾选 **Windows 10/11 Desktop**，否则客户无法获取。
+- 商店页图标方框的底色来自包清单的 `uap:VisualElements BackgroundColor`。当前使用与橙色图标一致的 `#c35635`；不要改回浅色（例如 `#f2eee5`），否则透明圆角会在商店页显示成四个白角。修改后需要重新上传新构建的 `.appx`，旧包仍会保留原来的底色。
 - 商店 listing 仍需要公开的隐私政策 URL；请将 [PRIVACY.md](<PRIVACY.md>) 发布到公网并在商店填写链接（联系方式已写在文件末尾，发布前请确认仍有效）。
 
 ### 自动化测试
@@ -176,7 +179,7 @@ npm run test:e2e      # 主流程 + 补充边界，约 90 秒
 
 - 测试入口会把 `userData` 指向 `test/runs*/` 下的隔离目录，不会读写正式数据。
 - 测试以 `--no-sandbox` 启动 Electron，不依赖真实 API Key。
-- 测试覆盖历史话题保存/切换/重命名/删除、自动总结话题标题、双人历史保存与只读回放、旧 `chats.json` 迁移、中断场次恢复、删除智能体后只读历史保留；还覆盖外观默认跟随系统、深浅色切换、侧栏配色、浅色卡片无阴影而深色保留柔和阴影、选中项悬浮不变白、未选中列表项悬浮浅色反馈、外观栏在 API 上方且紧凑、API 卡片底部无异常留白、API Key 状态标签圆角统一为 14px、深色墨底提示条与状态圆点、无 `title` 悬浮提示、系统标题栏隐藏且保留窗口控制按钮/顶部拖拽区、窗口标题固定为 Echo智能体、聊天和双人对白头像在上气泡在下且无小尾巴无阴影、气泡圆角统一 14px、智能体短回复气泡随内容收缩、自己的气泡与头像异色、浅色用户气泡为浅暖桃色、深色用户气泡保持暖棕、双人 A/B 下拉框同宽间距、两段导演台提示字号一致、倒计时框透明无阴影、历史场次弹窗铺满和首次切入双人剧场的页面动画。
+- 测试覆盖历史话题保存/切换/重命名/删除、自动总结话题标题、双人历史保存与只读回放、旧 `chats.json` 迁移、中断场次恢复、删除智能体后只读历史保留；还覆盖外观默认跟随系统、深浅色切换、侧栏配色、浅色卡片无阴影而深色保留柔和阴影、选中项悬浮不变白、未选中列表项悬浮浅色反馈、外观栏在 API 上方且紧凑、API 卡片底部无异常留白、API Key 状态标签圆角统一为 14px、深色墨底提示条与状态圆点、无 `title` 悬浮提示、系统标题栏隐藏且保留窗口控制按钮/顶部拖拽区、窗口标题固定为 Echo智能体、确认框为应用内 `<dialog>` 且无上下分隔线、取消/确定返回值正确、聊天和双人对白头像在上气泡在下且无小尾巴无阴影、气泡圆角统一 14px、智能体短回复气泡随内容收缩、自己的气泡与头像异色、浅色用户气泡为浅暖桃色、深色用户气泡保持暖棕、双人 A/B 下拉框同宽间距、两段导演台提示字号一致、倒计时框透明无阴影、历史场次弹窗铺满、首次切入双人剧场的页面动画以及双人对白结束后滚动条停在底部。
 - 截图和运行产物保存在 `test/shots/` 与 `test/runs*/`，已被 `.gitignore` 忽略。
 - 需要重新生成商店演示图（虚构数据，1920×1080）时运行 `node test/make-store-screenshots.js`，结果保存在 `store/screenshots/`。
 
@@ -262,7 +265,7 @@ API Key：
 | --- | --- |
 | 启动提示没有 Electron 桥接 | 不要用浏览器直接打开 `index.html`，在项目根目录运行 `npm start` |
 | `npm start` 没有窗口 | 确认已执行 `npm install`；启动包装器会移除 `ELECTRON_RUN_AS_NODE` 并以 `--no-sandbox` 启动 Electron 43.10.1。仍失败时查看终端里 Electron 的报错 |
-| 点确认框后输入不了 | 旧版 Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。当前版本已升级到 43.10.1，并把确认框改走标题为 `Echo-hint` 的 Electron 原生弹窗；请重新 `npm install` 并重启应用（或重装新安装包） |
+| 点确认框后输入不了 | 旧版 Electron 43.1.0 在 Windows 上的已知问题：原生 confirm 关闭后键盘输入失效；官方在 43.7.6 修复。当前版本已升级到 43.10.1，并把确认框改为应用内 `<dialog>` 模态框，不再使用系统原生确认框；请重新 `npm install` 并重启应用（或重装新安装包） |
 | `dist/win-unpacked/Echo智能体.exe` 启动即退出 | 早期版本曾在含中文等非 ASCII 的路径下以 `0xC0000005` 退出；当前 Electron 43.10.1 已实测可在中文路径启动。若仍遇到，可把整个 `win-unpacked` 目录复制到纯 ASCII 路径再运行 |
 | `npm run dist` 报 Electron 下载/缓存无权限 | 确认 `npm install` 成功且 `node_modules/electron/dist` 存在；配置已改为使用本地 Electron，不再依赖 Electron 下载缓存 |
 | 保存设置报 `EPERM` / 无法写入数据目录 | 默认 `%APPDATA%\echo-agents` 不可写时会自动回退到项目下的 `.echo-data/`（设置页「数据目录」显示实际路径）；也可用环境变量 `ECHO_USER_DATA_DIR` 指定可写目录后重启应用。如果终端环境把项目文件标为 Windows Low integrity，Electron 会继承低完整性，导致 AppData 不可写；把 `dist` 和整个 `node_modules`（含 Electron 与 app-builder 构建辅助程序）设为 Medium 后重新启动/构建 |

@@ -897,7 +897,7 @@
       if (streaming || loadingThreadId) return
       const thread = threads.find((item) => item.id === threadId)
       if (!thread) return
-      const confirmed = Echo.confirm(
+      const confirmed = await Echo.confirm(
         '删除话题「' + thread.title + '」？\n\n这会删除本机保存的这段聊天记录，无法恢复。'
       )
       if (!confirmed) return
@@ -1207,7 +1207,7 @@
         scrollToBottom()
         window.requestAnimationFrame(scrollToBottom)
       },
-      beforeLeave() {
+      async beforeLeave() {
         if (!streaming) return true
         return Echo.confirm(
           'TA 还在回复中。离开会停止这次生成，确定离开吗？'

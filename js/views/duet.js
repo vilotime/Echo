@@ -769,7 +769,7 @@
           .list()
           .find((item) => item.id === id && item.kind === 'duet')
         if (!thread) return
-        const confirmed = Echo.confirm(
+        const confirmed = await Echo.confirm(
           '删除历史场次「' +
             thread.title +
             '」？\n\n这会删除本机保存的这场对白，无法恢复。'
@@ -850,6 +850,7 @@
       renderTranscript()
       renderSummary()
       updateConsole()
+      scrollTranscriptToBottom()
     }
 
     function exitHistory() {
@@ -863,6 +864,7 @@
       renderTranscript()
       renderSummary()
       updateConsole()
+      scrollTranscriptToBottom()
     }
 
     function persistDuetProgress(extra) {
@@ -974,7 +976,17 @@
       }
 
       transcriptEl.innerHTML = lines.join('')
+      scrollTranscriptToBottom()
+    }
+
+    function scrollTranscriptToBottom() {
+      // 说完一句、显示结束提示或切换历史后，对白区的可用高度会变化。
+      // 先立即定位一次，再等布局完成补一次，保证滚动条始终停在最低端。
       transcriptEl.scrollTop = transcriptEl.scrollHeight
+      window.requestAnimationFrame(() => {
+        if (!transcriptEl.isConnected) return
+        transcriptEl.scrollTop = transcriptEl.scrollHeight
+      })
     }
 
     function updateDraftBubble() {
@@ -989,7 +1001,7 @@
       } else {
         bubble.innerHTML = dots()
       }
-      transcriptEl.scrollTop = transcriptEl.scrollHeight
+      scrollTranscriptToBottom()
     }
 
     /* -------------------------- 对谈调度 -------------------------- */
@@ -1051,6 +1063,7 @@
       renderStage()
       renderSummary()
       updateConsole()
+      scrollTranscriptToBottom()
       void persistDuetProgress({
         status: 'done',
         finishReason: reason,
@@ -1314,6 +1327,7 @@
       renderTranscript()
       renderSummary()
       updateConsole()
+      scrollTranscriptToBottom()
 
       deadlineTimer = window.setTimeout(() => {
         finishRun(token, 'time')
@@ -1351,7 +1365,7 @@
 
     return {
       element,
-      beforeLeave() {
+      async beforeLeave() {
         if (runStatus !== 'running') return true
         return Echo.confirm(
           '对谈还在进行中，离开会提前结束这一场。确定离开吗？'

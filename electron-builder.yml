@@ -44,7 +44,7 @@ appx:
   displayName: Echo智能体
   applicationId: EchoAgents
   artifactName: "EchoAgent-${version}.${ext}"
-  backgroundColor: "#f2eee5"
+  backgroundColor: "#c35635"
   minVersion: "10.0.17763.0"
   languages:
     - zh-CN

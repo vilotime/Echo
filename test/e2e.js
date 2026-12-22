@@ -11,6 +11,7 @@ const fsp = require('node:fs/promises')
 const path = require('node:path')
 const { _electron: electron } = require('playwright-core')
 const { createMockServer, TEST_KEY } = require('./mock-deepseek')
+const { installConfirmAutoAcceptOnPage } = require('./confirm-helper')
 
 const projectDir = path.resolve(__dirname, '..')
 // 在普通 Node 进程里 require('electron') 返回已安装的 Electron 可执行文件路径。
@@ -93,15 +94,6 @@ async function launchApp(extraEnv) {
     env,
     timeout: 60000
   })
-  // 拦截 Electron 原生确认框，避免自动化测试被模态窗口阻塞；保留参数供断言。
-  await app.evaluate(({ dialog }) => {
-    globalThis.__echoConfirmCalls = []
-    dialog.showMessageBoxSync = (...args) => {
-      const options = args.length > 1 ? args[1] : args[0]
-      globalThis.__echoConfirmCalls.push(options)
-      return 0
-    }
-  })
   return app
 }
 
@@ -131,6 +123,7 @@ async function main() {
         mainLogs.push(String(chunk))
       })
       page = await app.firstWindow()
+      await installConfirmAutoAcceptOnPage(page)
       page.on('pageerror', (error) => pageErrors.push(String(error && error.stack || error)))
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text())
@@ -195,7 +188,7 @@ async function main() {
         assert.ok(info.windowDrag.height >= 28)
       }
       assert.equal(info.hasEcho, true)
-      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'dialog', 'history', 'settings'])
+      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'history', 'settings'])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
       assert.equal(info.requireType, 'undefined')
       assert.equal(info.processType, 'undefined')
@@ -212,11 +205,74 @@ async function main() {
         'system',
         '默认外观应跟随系统'
       )
-      const confirmed = await page.evaluate(() => window.Echo.confirm('确认框标题测试'))
-      assert.equal(confirmed, true)
-      const confirmCalls = await app.evaluate(() => globalThis.__echoConfirmCalls || [])
-      assert.equal(confirmCalls.at(-1).title, 'Echo-hint')
-      assert.match(confirmCalls.at(-1).message, /确认框标题测试/)
+      // 确认框必须是应用内 UI，不再是 Windows 原生提示框。
+      await page.evaluate(() => {
+        window.__echoConfirmAutoAccept = false
+      })
+      await page.evaluate(() => {
+        window.__confirmTest = window.Echo.confirm('确认框界面测试\n\n第二句说明')
+      })
+      await page.waitForSelector('dialog.confirm-dialog[open]')
+      const confirmUi = await page.evaluate(() => {
+        const dialog = document.querySelector('dialog.confirm-dialog[open]')
+        const ok = dialog.querySelector('[data-confirm-ok]')
+        const cancel = dialog.querySelector('[data-confirm-cancel]')
+        return {
+          tagName: dialog.tagName,
+          isModal: dialog.matches(':modal'),
+          ariaModal: dialog.getAttribute('aria-modal'),
+          title: dialog.querySelector('h2').textContent.trim(),
+          eyebrow: dialog.querySelector('.eyebrow').textContent.trim(),
+          message: dialog.querySelector('.confirm-message').textContent,
+          buttons: [cancel.textContent.trim(), ok.textContent.trim()],
+          buttonRadius: getComputedStyle(ok).borderTopLeftRadius,
+          background: getComputedStyle(dialog.querySelector('.confirm-card')).backgroundColor,
+          headerLine: getComputedStyle(dialog.querySelector('.confirm-head')).borderBottomWidth,
+          footerLine: getComputedStyle(dialog.querySelector('.modal-foot')).borderTopWidth
+        }
+      })
+      assert.equal(confirmUi.tagName, 'DIALOG')
+      assert.equal(confirmUi.isModal, true)
+      assert.equal(confirmUi.ariaModal, 'true')
+      assert.equal(confirmUi.title, '请确认')
+      assert.equal(confirmUi.eyebrow, 'CONFIRM')
+      assert.equal(
+        confirmUi.message,
+        '确认框界面测试\n第二句说明',
+        '确认框里句子之间不应保留空行'
+      )
+      assert.deepEqual(confirmUi.buttons, ['取消', '确定'])
+      assert.equal(confirmUi.buttonRadius, '14px')
+      assert.notEqual(confirmUi.background, 'rgba(0, 0, 0, 0)')
+      assert.equal(confirmUi.headerLine, '0px', '确认框标题下方不应有分隔线')
+      assert.equal(confirmUi.footerLine, '0px', '确认框按钮上方不应有分隔线')
+      await page.screenshot({ path: path.join(shotsDir, '00-confirm.png') })
+
+      await page.click('dialog.confirm-dialog [data-confirm-cancel]')
+      assert.equal(
+        await page.evaluate(() => window.__confirmTest),
+        false,
+        '点击取消应返回 false'
+      )
+      await page.waitForFunction(
+        () => !document.querySelector('dialog.confirm-dialog[open]')
+      )
+      await page.evaluate(() => {
+        window.__confirmTest = window.Echo.confirm('确认框确定测试')
+      })
+      await page.waitForSelector('dialog.confirm-dialog[open]')
+      await page.click('dialog.confirm-dialog [data-confirm-ok]')
+      assert.equal(
+        await page.evaluate(() => window.__confirmTest),
+        true,
+        '点击确定应返回 true'
+      )
+      await page.waitForFunction(
+        () => !document.querySelector('dialog.confirm-dialog[open]')
+      )
+      await page.evaluate(() => {
+        window.__echoConfirmAutoAccept = true
+      })
       await page.screenshot({ path: path.join(shotsDir, '01-boot.png') })
     })
 
@@ -1448,6 +1504,25 @@ async function main() {
       assert.ok(lineCount <= 80)
       assert.equal(await page.textContent('#duet-clock-value'), '00:00')
       assert.equal(await page.isVisible('#duet-stop'), false)
+      // 结束提示出现会压缩对白区高度，滚动条仍应停在最底部。
+      await page.waitForTimeout(100)
+      const transcriptScroll = await page.evaluate(() => {
+        const area = document.getElementById('duet-transcript')
+        return {
+          top: area.scrollTop,
+          clientHeight: area.clientHeight,
+          scrollHeight: area.scrollHeight
+        }
+      })
+      assert.ok(
+        transcriptScroll.scrollHeight > transcriptScroll.clientHeight,
+        '自动结束的对白应超过可视高度，以便验证滚动位置'
+      )
+      assert.ok(
+        transcriptScroll.top + transcriptScroll.clientHeight >=
+          transcriptScroll.scrollHeight - 2,
+        '对谈结束后对白区滚动条应停在最底部'
+      )
       await waitFor(
         () =>
           historyIndex().threads.filter((thread) => thread.kind === 'duet')
@@ -1652,6 +1727,7 @@ async function main() {
         mainLogs.push(String(chunk))
       })
       page = await app.firstWindow()
+      await installConfirmAutoAcceptOnPage(page)
       page.on('pageerror', (error) => pageErrors.push(String(error && error.stack || error)))
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message.text())

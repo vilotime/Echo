@@ -10,6 +10,7 @@ const fsp = require('node:fs/promises')
 const path = require('node:path')
 const { _electron: electron } = require('playwright-core')
 const { createMockServer, TEST_KEY } = require('./mock-deepseek')
+const { installConfirmAutoAcceptOnPage } = require('./confirm-helper')
 
 const projectDir = path.resolve(__dirname, '..')
 // 在普通 Node 进程里 require('electron') 返回已安装的 Electron 可执行文件路径。
@@ -79,16 +80,8 @@ async function main() {
   const consoleErrors = []
 
   async function attach(instance) {
-    // Electron 原生确认框不会触发 Playwright 的 dialog 事件，按主进程接口兜底自动确认。
-    await instance.evaluate(({ dialog }) => {
-      dialog.showMessageBoxSync = (...args) => {
-        const options = args.length > 1 ? args[1] : args[0]
-        globalThis.__echoConfirmCalls = globalThis.__echoConfirmCalls || []
-        globalThis.__echoConfirmCalls.push(options)
-        return 0
-      }
-    })
     const first = await instance.firstWindow()
+    await installConfirmAutoAcceptOnPage(first)
     first.on('pageerror', (error) => pageErrors.push(String((error && error.stack) || error)))
     first.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text())
@@ -146,6 +139,7 @@ async function main() {
       })
       try {
         const legacyPage = await legacyApp.firstWindow()
+        await installConfirmAutoAcceptOnPage(legacyPage)
         await legacyPage.waitForSelector('#page-root:not([hidden])', {
           timeout: 20000
         })

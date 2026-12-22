@@ -165,16 +165,16 @@
     }
   }
 
-  function navigateTo(page, options) {
+  async function navigateTo(page, options) {
     if (!Echo.views[page]) return false
     if (page === state.page && state.view) return false
 
-    if (
-      state.view &&
-      typeof state.view.beforeLeave === 'function' &&
-      !state.view.beforeLeave()
-    ) {
-      return false
+    const currentView = state.view
+    if (currentView && typeof currentView.beforeLeave === 'function') {
+      const allowed = await currentView.beforeLeave()
+      if (!allowed) return false
+      // 等待确认框期间如果页面已经被其他导航替换，就不要继续切换。
+      if (state.view !== currentView) return false
     }
 
     if (state.view && typeof state.view.destroy === 'function') {
