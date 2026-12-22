@@ -40,7 +40,7 @@
       '  <div>' +
       '    <p class="eyebrow">SETTINGS · 连接与数据</p>' +
       '    <h1>设置</h1>' +
-      '    <p class="page-desc">配置 DeepSeek API 连接。Key 只交给主进程保存和使用，界面脚本拿不到它。</p>' +
+      '    <p class="page-desc">配置 DeepSeek API 连接。API Key 仅保存在本机，由应用在后台调用模型时使用。</p>' +
       '  </div>' +
       '</header>' +
       '<div class="settings-layout">' +

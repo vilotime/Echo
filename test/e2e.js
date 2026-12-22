@@ -175,13 +175,13 @@ async function main() {
           }
         })()
       }))
-      assert.equal(info.title, '', '页面标题不应写入系统顶栏')
+      assert.equal(info.title, 'Echo智能体', '窗口标题应固定为 Echo智能体')
       assert.equal(info.brandName, 'Echo智能体')
       const nativeTitle = await app.evaluate(({ BrowserWindow }) => {
         const win = BrowserWindow.getAllWindows()[0]
         return win ? win.getTitle() : null
       })
-      assert.equal(nativeTitle, '', '系统标题栏已隐藏，窗口标题应为空')
+      assert.equal(nativeTitle, 'Echo智能体', '任务栏显示的窗口标题应为 Echo智能体')
       if (process.platform === 'win32' || process.platform === 'linux') {
         assert.ok(
           info.windowOverlay && info.windowOverlay.visible,
@@ -249,7 +249,7 @@ async function main() {
     await step('设置页：保存 API 设置并测试连接', async () => {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-form')
-      assert.equal(await page.title(), '', '切换到设置页后系统顶栏文字仍应为空')
+      assert.equal(await page.title(), 'Echo智能体', '切换到设置页后窗口标题仍需保持 Echo智能体')
       const initial = await page.evaluate(() => {
         const appearance = document
           .getElementById('appearance-panel')
@@ -345,6 +345,15 @@ async function main() {
       assert.equal(secretsText.includes(TEST_KEY), false, 'API Key 不应以明文写入 secrets.json')
       const badge = await page.textContent('#settings-key-badge')
       assert.equal(badge, 'Key 已保存')
+      const badgeStyle = await page.locator('#settings-key-badge').evaluate((node) => {
+        const style = getComputedStyle(node)
+        return {
+          radius: style.borderTopLeftRadius,
+          height: node.getBoundingClientRect().height
+        }
+      })
+      assert.equal(badgeStyle.radius, '14px', 'API Key 状态标签应使用统一的按钮圆角曲率')
+      assert.ok(badgeStyle.height >= 30, 'API Key 状态标签应留出能显示 14px 圆角的高度')
 
       await page.click('#settings-test')
       await page.waitForFunction(() =>
@@ -395,6 +404,10 @@ async function main() {
         'dark'
       )
       assert.equal(readJson(path.join(dataDir, 'settings.json')).theme, 'dark')
+      const darkCardShadow = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.appearance-panel')).boxShadow
+      )
+      assert.notEqual(darkCardShadow, 'none', '深色模式卡片仍应保留柔和阴影')
       const darkBackground = await page.evaluate(
         () => getComputedStyle(document.body).backgroundColor
       )
@@ -446,6 +459,10 @@ async function main() {
         await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
         'light'
       )
+      const lightCardShadow = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.appearance-panel')).boxShadow
+      )
+      assert.equal(lightCardShadow, 'none', '浅色模式卡片不应再带阴影')
       const lightBackground = await page.evaluate(
         () => getComputedStyle(document.body).backgroundColor
       )

@@ -140,7 +140,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    title: '',
+    title: 'Echo智能体',
     backgroundColor: effectiveWindowBackground(),
     ...(useWindowControlsOverlay
       ? {
@@ -159,11 +159,11 @@ function createWindow() {
     }
   })
 
-  // 系统标题栏按用户要求只保留窗口图标和窗口控制按钮，不显示任何文字。
-  // 页面切换也不能重新把 document.title 写回系统标题栏。
+  // 系统标题栏隐藏，但窗口标题固定为「Echo智能体」，供任务栏和 Alt+Tab 显示；
+  // 页面切换也不能把「Echo智能体 · 页面名」写回窗口标题。
   mainWindow.webContents.on('page-title-updated', (event) => {
     event.preventDefault()
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('')
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('Echo智能体')
   })
 
   mainWindow.once('ready-to-show', () => {
