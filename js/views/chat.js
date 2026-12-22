@@ -102,7 +102,6 @@
     let selectedMessages = []
     let loadingThreadId = ''
     let streaming = null
-    let chatError = ''
     let renamingThreadId = ''
     let loadToken = 0
     let destroyed = false
@@ -137,6 +136,7 @@
     }
 
     if (!agents.length) {
+      element.classList.add('page--empty')
       element.innerHTML = pageHead() + emptyAgentsPage()
       bindEmptyCreate(element.querySelector('#chat-empty-create'))
       return { element }
@@ -174,7 +174,6 @@
       '    <div class="chat-banners" id="chat-banners"></div>' +
       '    <div class="chat-scroll" id="chat-scroll"></div>' +
       '    <div class="composer-wrap">' +
-      '      <div class="inline-error composer-error" id="chat-error" hidden></div>' +
       '      <form class="composer-form" id="chat-form">' +
       '        <div class="composer-box">' +
       '          <textarea id="chat-input" rows="1" autocomplete="off" placeholder="和 TA 说点什么…"></textarea>' +
@@ -198,7 +197,6 @@
     const head = element.querySelector('#chat-head')
     const banners = element.querySelector('#chat-banners')
     const scrollBox = element.querySelector('#chat-scroll')
-    const errorBox = element.querySelector('#chat-error')
     const form = element.querySelector('#chat-form')
     const input = element.querySelector('#chat-input')
     const sendButton = element.querySelector('#chat-send')
@@ -452,8 +450,7 @@
           })
           .catch((error) => {
             if (destroyed) return
-            chatError = '重命名话题失败：' + Echo.errorMessage(error)
-            renderError()
+            showChatError('重命名话题失败：' + Echo.errorMessage(error))
           })
       }
       renameInput.addEventListener('keydown', (event) => {
@@ -532,18 +529,9 @@
         '</div>'
     }
 
-    function renderError() {
-      if (!chatError) {
-        errorBox.hidden = true
-        errorBox.innerHTML = ''
-        return
-      }
-      errorBox.hidden = false
-      errorBox.innerHTML =
-        '<span>' +
-        Echo.escapeHtml(chatError) +
-        '</span>' +
-        '<button class="text-btn" type="button" data-clear-error>知道了</button>'
+    function showChatError(message) {
+      if (destroyed) return
+      void Echo.notice(message, 'error')
     }
 
     function updateSendButton() {
@@ -594,7 +582,6 @@
       topicList.querySelectorAll('[data-topic-action]').forEach((button) => {
         button.disabled = locked
       })
-      renderError()
     }
 
     function renderMessages() {
@@ -626,7 +613,6 @@
           '<h2>和「' +
           Echo.escapeHtml(agent.name) +
           '」说点什么</h2>' +
-          '<p>TA 会用你教给它的语气回应。对话只保存在本机。</p>' +
           '<div class="suggestions">' +
           SUGGESTIONS.map(
             (suggestion) =>
@@ -750,8 +736,7 @@
         })
         .catch((error) => {
           if (destroyed) return
-          chatError = '话题保存失败：' + Echo.errorMessage(error)
-          renderError()
+          showChatError('话题保存失败：' + Echo.errorMessage(error))
         })
       return promise
     }
@@ -773,7 +758,6 @@
     function loadThread(threadId) {
       const cached = Echo.historyStore.peekThread(threadId)
       selectedThreadId = threadId
-      chatError = ''
       const token = ++loadToken
       if (cached) {
         selectedMessages = cached
@@ -806,14 +790,13 @@
             return
           }
           loadingThreadId = ''
-          chatError = '打开话题失败：' + Echo.errorMessage(error)
           renderAll()
+          showChatError('打开话题失败：' + Echo.errorMessage(error))
         })
     }
 
     function activateConversation(agentId, preferredThreadId) {
       selectedId = agentId
-      chatError = ''
       const threadId =
         preferredThreadId !== undefined
           ? preferredThreadId
@@ -837,7 +820,6 @@
       selectedThreadId = null
       selectedMessages = []
       loadingThreadId = ''
-      chatError = ''
       input.value = ''
       autoResize()
       markNewTopic(selectedId)
@@ -867,7 +849,6 @@
       if (!agents.some((agent) => agent.id === agentId)) return
       selectedId = agentId
       rememberAgent(agentId)
-      chatError = ''
       input.value = ''
       autoResize()
       activateConversation(agentId)
@@ -881,7 +862,6 @@
       if (thread.agentId !== selectedId) {
         selectedId = thread.agentId
         rememberAgent(selectedId)
-        chatError = ''
       }
       if (threadId === selectedThreadId && !loadingThreadId) {
         focusInputSoon()
@@ -905,8 +885,7 @@
       try {
         const removed = await Echo.historyStore.removeThread(threadId)
         if (!removed) {
-          chatError = '这个话题已经不存在了。'
-          renderError()
+          showChatError('这个话题已经不存在了。')
           return
         }
         const wasSelected = selectedThreadId === threadId
@@ -929,12 +908,12 @@
         }
         renderAll()
       } catch (error) {
-        chatError = '删除话题失败：' + Echo.errorMessage(error)
-        renderError()
+        showChatError('删除话题失败：' + Echo.errorMessage(error))
       }
     }
 
     function renderNoAgents() {
+      element.classList.add('page--empty')
       element.innerHTML = pageHead() + emptyAgentsPage()
       bindEmptyCreate(element.querySelector('#chat-empty-create'))
     }
@@ -942,8 +921,7 @@
     function sendMessage() {
       if (streaming || loadingThreadId) return
       if (!ctx.settings.hasApiKey) {
-        chatError = '还没有配置 DeepSeek API Key，请先到设置中填写。'
-        renderError()
+        showChatError('还没有配置 DeepSeek API Key，请先到设置中填写。')
         return
       }
       if (isDeletedAgent()) return
@@ -959,8 +937,6 @@
         rememberThread(selectedId, selectedThreadId)
       }
       const threadId = selectedThreadId
-      chatError = ''
-      renderError()
       const userMessage = {
         id: Echo.createId('msg'),
         role: 'user',
@@ -1022,7 +998,7 @@
                   requestAutoTitle(threadId, saved)
                 }
               } else {
-                chatError = 'TA 这次没有说出话来，再试一次？'
+                showChatError('TA 这次没有说出话来，再试一次？')
               }
               afterStreamEnds()
             },
@@ -1050,9 +1026,9 @@
               if (error.code === 'ABORTED') {
                 // 用户主动停止：保留已经生成的部分，不报错。
               } else if (error.code === 'TIMEOUT') {
-                chatError = '这次回复超时了，可以再试一次。'
+                showChatError('这次回复超时了，可以再试一次。')
               } else {
-                chatError = error.message || '生成失败，请稍后重试。'
+                showChatError(error.message || '生成失败，请稍后重试。')
               }
               afterStreamEnds()
             }
@@ -1063,7 +1039,7 @@
         }
       } catch (error) {
         streaming = null
-        chatError = Echo.errorMessage(error)
+        showChatError(Echo.errorMessage(error))
         afterStreamEnds()
       }
     }
@@ -1138,14 +1114,6 @@
     banners.addEventListener('click', (event) => {
       if (event.target.closest('[data-action="go-settings"]')) {
         ctx.navigate('settings')
-      }
-    })
-
-    errorBox.addEventListener('click', (event) => {
-      if (event.target.closest('[data-clear-error]')) {
-        chatError = ''
-        renderError()
-        focusInputSoon()
       }
     })
 

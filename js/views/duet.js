@@ -60,6 +60,7 @@
       .some((thread) => thread.kind === 'duet')
 
     if (!allAgents.length && !hasDuetHistory) {
+      element.classList.add('page--empty')
       element.innerHTML = pageHead(false) + emptyAgentsPage()
       const createButton = element.querySelector('#duet-empty-create')
       createButton.addEventListener('click', () => {
@@ -112,10 +113,12 @@
       '      <label class="field">' +
       '        <span class="field-label">对谈时长</span>' +
       '        <span class="input-unit"><input id="duet-duration" type="number" min="1" max="60" step="1" value="5" inputmode="numeric"><span>分钟</span></span>' +
+      '        <span class="field-error" id="duet-duration-error" hidden></span>' +
       '      </label>' +
       '      <label class="field">' +
       '        <span class="field-label">发言间隔</span>' +
       '        <span class="input-unit"><input id="duet-interval" type="number" min="1" max="120" step="1" value="5" inputmode="numeric"><span>秒</span></span>' +
+      '        <span class="field-error" id="duet-interval-error" hidden></span>' +
       '      </label>' +
       '    </div>' +
       '    <p class="hint">倒计时结束会自动停；每句说完后停顿指定秒数，再轮到下一位。单场最多 ' +
@@ -279,20 +282,6 @@
           )
         }
       }
-      if (consoleError) {
-        parts.push(
-          '<div class="inline-error"><span>' +
-            Echo.escapeHtml(consoleError) +
-            '</span></div>'
-        )
-      }
-      if (recordError) {
-        parts.push(
-          '<div class="inline-error"><span>' +
-            Echo.escapeHtml(recordError) +
-            '</span></div>'
-        )
-      }
       consoleAlert.hidden = parts.length === 0
       consoleAlert.innerHTML = parts.join('')
     }
@@ -342,6 +331,8 @@
 
     function onConfigChanged() {
       consoleError = ''
+      Echo.setFieldInvalid(durationInput, '')
+      Echo.setFieldInvalid(intervalInput, '')
       updateConsole()
       if (runStatus === 'idle' && !historyViewing) renderStage()
     }
@@ -548,9 +539,7 @@
         message = '对谈结束。'
       }
       summaryEl.hidden = false
-      summaryEl.className =
-        'duet-summary' +
-        (finishReason === 'error' ? ' duet-summary--error' : '')
+      summaryEl.className = 'duet-summary'
       summaryEl.textContent = message
     }
 
@@ -879,14 +868,15 @@
         .then(() => {
           if (viewDestroyed || !recordError) return
           recordError = ''
-          renderConsoleAlert()
         })
         .catch((error) => {
           if (viewDestroyed) return
-          recordError =
+          const message =
             '历史场次保存失败：' + Echo.errorMessage(error) +
             '。请检查本机数据目录是否可写。'
-          renderConsoleAlert()
+          if (recordError === message) return
+          recordError = message
+          void Echo.notice(message, 'error')
         })
     }
 
@@ -1064,6 +1054,9 @@
       renderSummary()
       updateConsole()
       scrollTranscriptToBottom()
+      if (reason === 'error') {
+        void Echo.notice(runError || '生成中断，请稍后重试。', 'error')
+      }
       void persistDuetProgress({
         status: 'done',
         finishReason: reason,
@@ -1222,9 +1215,10 @@
 
       consoleError = ''
       recordError = ''
+      Echo.setFieldInvalid(durationInput, '')
+      Echo.setFieldInvalid(intervalInput, '')
       if (!ctx.settings.hasApiKey) {
-        consoleError = '请先配置 DeepSeek API Key。'
-        renderConsoleAlert()
+        void Echo.notice('请先配置 DeepSeek API Key。', 'error')
         return
       }
 
@@ -1235,26 +1229,25 @@
       }
 
       const durationMin = Number(durationInput.value)
-      if (
-        !Number.isInteger(durationMin) ||
-        durationMin < 1 ||
-        durationMin > 60
-      ) {
-        consoleError = '对谈时长需要是 1–60 之间的整数分钟。'
-        renderConsoleAlert()
-        durationInput.focus()
-        return
-      }
-
+      const durationInvalid =
+        !Number.isInteger(durationMin) || durationMin < 1 || durationMin > 60
       const intervalSec = Number(intervalInput.value)
-      if (
-        !Number.isInteger(intervalSec) ||
-        intervalSec < 1 ||
-        intervalSec > 120
-      ) {
-        consoleError = '发言间隔需要是 1–120 之间的整数秒。'
-        renderConsoleAlert()
-        intervalInput.focus()
+      const intervalInvalid =
+        !Number.isInteger(intervalSec) || intervalSec < 1 || intervalSec > 120
+      if (durationInvalid) {
+        Echo.setFieldInvalid(
+          durationInput,
+          '对谈时长需要是 1–60 之间的整数分钟。'
+        )
+      }
+      if (intervalInvalid) {
+        Echo.setFieldInvalid(
+          intervalInput,
+          '发言间隔需要是 1–120 之间的整数秒。'
+        )
+      }
+      if (durationInvalid || intervalInvalid) {
+        ;(durationInvalid ? durationInput : intervalInput).focus()
         return
       }
 
@@ -1281,8 +1274,7 @@
       } catch (error) {
         starting = false
         if (viewDestroyed) return
-        consoleError = '创建历史场次失败：' + Echo.errorMessage(error)
-        updateConsole()
+        void Echo.notice('创建历史场次失败：' + Echo.errorMessage(error), 'error')
         return
       }
 

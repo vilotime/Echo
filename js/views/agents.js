@@ -37,7 +37,7 @@
       '  <div>' +
       '    <p class="eyebrow">AGENT LIBRARY · 你的角色库</p>' +
       '    <h1>智能体库</h1>' +
-      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。身份与角色、聊天语料会直接成为提示词，让 TA 在对话里学会你说话的方式。</p>' +
+      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。身份与人物设定、聊天语料会直接成为提示词，让 TA 在对话里学会你说话的方式。</p>' +
       '  </div>' +
       '  <div class="page-actions">' +
       '    <button class="btn btn-ghost" type="button" id="import-agent-btn">' +
@@ -48,11 +48,9 @@
       '新建智能体</button>' +
       '  </div>' +
       '</header>' +
-      '<div class="page-alert" id="agents-alert" hidden></div>' +
       '<div id="agent-grid"></div>'
 
     const grid = element.querySelector('#agent-grid')
-    const alertBox = element.querySelector('#agents-alert')
     const importButton = element.querySelector('#import-agent-btn')
     const newButton = element.querySelector('#new-agent-btn')
 
@@ -60,17 +58,12 @@
     let activeEditor = null
 
     function showAlert(message, kind) {
-      if (!message) {
-        alertBox.hidden = true
-        alertBox.textContent = ''
-        return
-      }
-      alertBox.className = 'page-alert page-alert--' + (kind || 'error')
-      alertBox.textContent = message
-      alertBox.hidden = false
+      if (!message) return
+      void Echo.notice(message, kind || 'error')
     }
 
     function renderGrid() {
+      element.classList.toggle('page--empty', !agents.length)
       if (!agents.length) {
         grid.innerHTML =
           '<div class="empty-state card">' +
@@ -177,7 +170,7 @@
       const confirmed = await Echo.confirm(
         '导出「' +
           agent.name +
-          '」？\n\n导出的 JSON 会包含这个智能体的身份与角色设定和聊天语料，请只保存到安全的位置。'
+          '」？\n\n导出的 JSON 会包含这个智能体的身份与人物设定和聊天语料，请只保存到安全的位置。'
       )
       if (!confirmed) return
 
@@ -278,7 +271,6 @@
       let avatarBusy = false
       let closed = false
       let closePromptPending = false
-      let formError = ''
 
       const previousFocus = document.activeElement
       const appShell = document.querySelector('.app-shell')
@@ -364,6 +356,7 @@
         '        <input id="editor-name" type="text" maxlength="40" autocomplete="off" placeholder="例如：周一不想上班的我" value="' +
         Echo.escapeHtml(initial.name) +
         '">' +
+        '        <span class="field-error" id="editor-name-error" hidden></span>' +
         '      </label>' +
         '      <label class="field">' +
         '        <span class="field-label">语料中的你（可选）</span>' +
@@ -374,26 +367,26 @@
         '    </div>' +
         '    <p class="hint form-hint">按「说话人：内容」分行粘贴完整聊天记录时，会结合「语料中的你」只提取本人发言给模型（不填时尝试识别「我」）；只粘贴本人消息时可以留空。</p>' +
         '    <label class="field">' +
-        '      <span class="field-label">身份与角色 <em>必填</em></span>' +
+        '      <span class="field-label">身份与人物设定 <em>必填</em></span>' +
         '      <textarea id="editor-personality" rows="3" maxlength="4000" placeholder="例如：27 岁，在杭州做产品设计；是对方认识多年的朋友。">' +
         Echo.escapeHtml(initial.personality) +
         '</textarea>' +
+        '      <span class="field-error" id="editor-personality-error" hidden></span>' +
         '    </label>' +
         '    <div class="field">' +
         '      <div class="field__head">' +
         '        <span class="field-label">聊天语录 / 聊天记录 <em>必填</em></span>' +
         '        <button class="text-btn" type="button" id="editor-sample">填入示例语料</button>' +
         '      </div>' +
-        '      <textarea id="editor-chatlog" class="chatlog-input" rows="8" maxlength="200000" placeholder="把你说过的话粘贴到这里。可以只贴本人消息，也可以贴完整聊天记录（每行「说话人：内容」，并填写上面的「语料中的你」）。">' +
+        '      <textarea id="editor-chatlog" class="chatlog-input" rows="3" maxlength="200000" placeholder="把你说过的话粘贴到这里。可以只贴本人消息，也可以贴完整聊天记录（每行「说话人：内容」，并填写上面的「语料中的你」）。">' +
         Echo.escapeHtml(initial.chatLog) +
         '</textarea>' +
-        '      <p class="hint">聊天记录会保存在本机，并在对话时直接作为提示词的一部分发送给 DeepSeek API。请只粘贴你愿意交给它的内容。</p>' +
+        '      <span class="field-error" id="editor-chatlog-error" hidden></span>' +
         '    </div>' +
+        '    <p class="hint">聊天记录会保存在本机，并在对话时直接作为提示词的一部分发送给 DeepSeek API。请只粘贴你愿意交给它的内容。</p>' +
         '  </div>' +
         '  <footer class="modal-foot">' +
-        '    <p class="modal-error" id="editor-form-error" hidden></p>' +
         '    <div class="modal-foot__actions">' +
-        '      <button class="btn btn-ghost" type="button" id="editor-cancel">取消</button>' +
         '      <button class="btn btn-primary" type="button" id="editor-save">' +
         (isNew ? '创建智能体' : '保存修改') +
         '</button>' +
@@ -418,8 +411,6 @@
         personality: overlay.querySelector('#editor-personality'),
         chatLog: overlay.querySelector('#editor-chatlog'),
         sampleButton: overlay.querySelector('#editor-sample'),
-        formError: overlay.querySelector('#editor-form-error'),
-        cancelButton: overlay.querySelector('#editor-cancel'),
         saveButton: overlay.querySelector('#editor-save')
       }
 
@@ -436,12 +427,6 @@
       }
       const initialSnapshot = currentSnapshot()
 
-      function showFormError(message) {
-        formError = message || ''
-        refs.formError.textContent = formError
-        refs.formError.hidden = !formError
-        if (formError) refs.formError.scrollIntoView({ block: 'nearest' })
-      }
 
       function updatePreview() {
         refs.preview.innerHTML = Echo.avatarMarkup(
@@ -501,8 +486,9 @@
           refs.avatarHint.textContent = '图片已处理，保存后生效。'
           updatePreview()
         } catch (error) {
-          refs.avatarHint.className = 'hint hint--danger'
-          refs.avatarHint.textContent = Echo.errorMessage(error)
+          refs.avatarHint.className = 'hint'
+          refs.avatarHint.textContent = '未使用这张图片，当前头像保持不变。'
+          void Echo.notice(Echo.errorMessage(error), 'error')
         } finally {
           avatarBusy = false
           refreshBusyState()
@@ -518,26 +504,32 @@
         const chatLog = refs.chatLog.value.trim()
         const ownerAlias = refs.owner.value.trim()
 
+        Echo.setFieldInvalid(refs.name, '')
+        Echo.setFieldInvalid(refs.personality, '')
+        Echo.setFieldInvalid(refs.chatLog, '')
+        let firstInvalid = null
         if (!name) {
-          showFormError('请先给智能体起一个名字。')
-          refs.name.focus()
-          return
+          Echo.setFieldInvalid(refs.name, '请先给智能体起一个名字。')
+          firstInvalid = refs.name
         }
         if (!personality) {
-          showFormError('请填写身份与角色。')
-          refs.personality.focus()
-          return
+          Echo.setFieldInvalid(refs.personality, '请填写身份与人物设定。')
+          if (!firstInvalid) firstInvalid = refs.personality
         }
         if (!chatLog) {
-          showFormError('请粘贴至少一段聊天记录，让智能体学会你的说话方式。')
-          refs.chatLog.focus()
+          Echo.setFieldInvalid(
+            refs.chatLog,
+            '请粘贴至少一段聊天记录，让智能体学会你的说话方式。'
+          )
+          if (!firstInvalid) firstInvalid = refs.chatLog
+        }
+        if (firstInvalid) {
+          firstInvalid.focus()
           return
         }
-        showFormError('')
         saving = true
         refreshBusyState()
         refs.saveButton.textContent = '保存中…'
-        refs.cancelButton.disabled = true
         refs.close.disabled = true
 
         try {
@@ -562,9 +554,8 @@
           saving = false
           refreshBusyState()
           refs.saveButton.textContent = isNew ? '创建智能体' : '保存修改'
-          refs.cancelButton.disabled = false
           refs.close.disabled = false
-          showFormError(Echo.errorMessage(error))
+          void Echo.notice(Echo.errorMessage(error), 'error')
         }
       }
 
@@ -604,7 +595,12 @@
       function onKeyDown(event) {
         if (event.key === 'Escape') {
           // 确认框自己处理 Esc；不要让它顺带触发编辑器的未保存确认。
-          if (document.querySelector('dialog.confirm-dialog[open]')) return
+          if (
+            document.querySelector(
+              'dialog.confirm-dialog[open], dialog.notice-dialog[open]'
+            )
+          )
+            return
           event.preventDefault()
           void closeEditor(false)
         }
@@ -616,7 +612,6 @@
       document.addEventListener('keydown', onKeyDown)
 
       refs.close.addEventListener('click', () => void closeEditor(false))
-      refs.cancelButton.addEventListener('click', () => void closeEditor(false))
       refs.saveButton.addEventListener('click', () => void saveAgent())
 
       refs.emojiRow.addEventListener('click', (event) => {
@@ -660,6 +655,15 @@
       })
 
       refs.name.addEventListener('input', updatePreview)
+      refs.name.addEventListener('input', () =>
+        Echo.setFieldInvalid(refs.name, '')
+      )
+      refs.personality.addEventListener('input', () =>
+        Echo.setFieldInvalid(refs.personality, '')
+      )
+      refs.chatLog.addEventListener('input', () =>
+        Echo.setFieldInvalid(refs.chatLog, '')
+      )
 
       refs.uploadButton.addEventListener('click', () => refs.fileInput.click())
       refs.fileInput.addEventListener('change', () => {
@@ -681,6 +685,7 @@
           return
         }
         refs.chatLog.value = Echo.prompts.SAMPLE_CHAT_LOG
+        Echo.setFieldInvalid(refs.chatLog, '')
         if (!refs.owner.value.trim()) refs.owner.value = '我'
         refs.chatLog.focus()
       })

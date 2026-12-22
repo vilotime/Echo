@@ -15,6 +15,9 @@
     { value: 'dark', label: '深色', icon: 'moon' }
   ]
 
+  // 网络很快时也让“正在测试连接…”停留一下，避免加载态一闪而过。
+  const CONNECTION_TEST_MIN_PENDING_MS = 650
+
   Echo.views.settings = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--settings'
@@ -99,11 +102,13 @@
       Echo.icon('chevronDown', 16) +
       '          </span>' +
       '        </span>' +
+      '        <span class="field-error" id="settings-model-error" hidden></span>' +
       '        <span class="hint" id="settings-model-hint">deepseek-chat 响应更快，更适合角色对话；reasoner 更慢，也更费 token。</span>' +
       '      </label>' +
       '      <label class="field">' +
       '        <span class="field-label">API 地址</span>' +
       '        <input id="settings-base-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com">' +
+      '        <span class="field-error" id="settings-base-url-error" hidden></span>' +
       '        <span class="hint">默认 https://api.deepseek.com。使用兼容代理时，可以填写带 /v1 的地址。</span>' +
       '      </label>' +
       '    </div>' +
@@ -112,7 +117,6 @@
       '      <button class="btn btn-soft" type="button" id="settings-test">测试连接</button>' +
       '      <button class="btn btn-ghost btn-danger-text" type="button" id="settings-clear">清除 API Key</button>' +
       '    </div>' +
-      '    <div class="settings-feedback" id="settings-feedback" hidden></div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="settings-side">' +
@@ -122,11 +126,11 @@
       '      <ul class="info-list">' +
       '        <li>' +
       Echo.icon('lock', 16) +
-      '<span>智能体、身份与角色设定、聊天语料与设置保存在本机应用数据目录。</span>' +
+      '<span>智能体、身份与人物设定、聊天语料与设置保存在本机应用数据目录。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('upload', 16) +
-      '<span>对话时，身份与角色设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
+      '<span>对话时，身份与人物设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('sparkles', 16) +
@@ -170,7 +174,6 @@
       save: element.querySelector('#settings-save'),
       test: element.querySelector('#settings-test'),
       clear: element.querySelector('#settings-clear'),
-      feedback: element.querySelector('#settings-feedback'),
       keyBadge: element.querySelector('#settings-key-badge'),
       keyStatus: element.querySelector('#settings-key-status'),
       version: element.querySelector('#settings-version'),
@@ -179,18 +182,6 @@
       themeOptions: Array.from(
         element.querySelectorAll('[data-theme-option]')
       )
-    }
-
-    function setFeedback(message, kind) {
-      if (!message) {
-        refs.feedback.hidden = true
-        refs.feedback.textContent = ''
-        return
-      }
-      refs.feedback.hidden = false
-      refs.feedback.className =
-        'settings-feedback settings-feedback--' + (kind || 'info')
-      refs.feedback.textContent = message
     }
 
     function renderModelOptions() {
@@ -245,7 +236,10 @@
         current = view
         ctx.setSettings(view)
       } catch (error) {
-        setFeedback('外观设置保存失败：' + Echo.errorMessage(error), 'error')
+        void Echo.notice(
+          '外观设置保存失败：' + Echo.errorMessage(error),
+          'error'
+        )
       } finally {
         themeBusy = false
         renderThemeOptions()
@@ -298,18 +292,19 @@
 
       const baseUrl = refs.baseUrl.value.trim()
       const model = refs.model.value.trim()
-      if (!baseUrl) {
-        setFeedback('请填写 API 地址。', 'error')
-        refs.baseUrl.focus()
-        return
-      }
-      if (!model) {
-        setFeedback('请选择模型。', 'error')
-        refs.model.focus()
+      Echo.setFieldInvalid(refs.baseUrl, '')
+      Echo.setFieldInvalid(refs.model, '')
+      if (!baseUrl || !model) {
+        if (!baseUrl) {
+          Echo.setFieldInvalid(refs.baseUrl, '请填写 API 地址。')
+        }
+        if (!model) {
+          Echo.setFieldInvalid(refs.model, '请选择模型。')
+        }
+        ;(!baseUrl ? refs.baseUrl : refs.model).focus()
         return
       }
 
-      setFeedback('')
       setBusy(true)
       try {
         const view = await window.echo.settings.save({
@@ -324,10 +319,9 @@
         refs.toggleKey.innerHTML = Echo.icon('eye', 18)
         refs.toggleKey.setAttribute('aria-label', '显示 API Key')
         renderStatus()
-        setFeedback('设置已保存。', 'success')
-        Echo.toast('设置已保存', 'success')
+        void Echo.notice('设置已保存。', 'success')
       } catch (error) {
-        setFeedback(Echo.errorMessage(error), 'error')
+        void Echo.notice(Echo.errorMessage(error), 'error')
       } finally {
         setBusy(false)
       }
@@ -335,29 +329,45 @@
 
     async function testConnection() {
       if (busy) return
-      setFeedback('正在测试连接…', 'info')
       setBusy(true)
+      const pending = Echo.pendingNotice('正在测试连接…', {
+        onCancel() {
+          setBusy(false)
+        }
+      })
+      const startedAt = performance.now()
+      let message = ''
+      let kind = 'error'
       try {
         const result = await window.echo.settings.test({
           apiKey: refs.apiKey.value.trim() || undefined,
           baseUrl: refs.baseUrl.value.trim() || undefined
         })
         if (result.ok) {
-          setFeedback(
+          kind = 'success'
+          message =
             '连接成功 · 耗时 ' +
-              result.latencyMs +
-              ' 毫秒' +
-              (result.modelCount
-                ? ' · 返回 ' + result.modelCount + ' 个模型'
-                : ''),
-            'success'
-          )
+            result.latencyMs +
+            ' 毫秒' +
+            (result.modelCount
+              ? ' · 返回 ' + result.modelCount + ' 个模型'
+              : '')
         } else {
-          setFeedback(result.error || '连接失败，请检查 API Key 与地址。', 'error')
+          message = result.error || '连接失败，请检查 API Key 与地址。'
         }
       } catch (error) {
-        setFeedback(Echo.errorMessage(error), 'error')
+        message = Echo.errorMessage(error)
       } finally {
+        if (pending.canceled) return
+        const remaining =
+          CONNECTION_TEST_MIN_PENDING_MS - (performance.now() - startedAt)
+        if (remaining > 0) {
+          await new Promise((resolve) => {
+            window.setTimeout(resolve, remaining)
+          })
+        }
+        if (pending.canceled) return
+        pending.finish(message, kind)
         setBusy(false)
       }
     }
@@ -372,7 +382,6 @@
         return
       }
 
-      setFeedback('')
       setBusy(true)
       try {
         const view = await window.echo.settings.save({
@@ -384,15 +393,20 @@
         ctx.setSettings(view)
         refs.apiKey.value = ''
         renderStatus()
-        setFeedback('API Key 已清除。', 'success')
-        Echo.toast('API Key 已清除', 'success')
+        void Echo.notice('API Key 已清除。', 'success')
       } catch (error) {
-        setFeedback(Echo.errorMessage(error), 'error')
+        void Echo.notice(Echo.errorMessage(error), 'error')
       } finally {
         setBusy(false)
       }
     }
 
+    refs.baseUrl.addEventListener('input', () =>
+      Echo.setFieldInvalid(refs.baseUrl, '')
+    )
+    refs.model.addEventListener('change', () =>
+      Echo.setFieldInvalid(refs.model, '')
+    )
     refs.form.addEventListener('submit', saveSettings)
     refs.test.addEventListener('click', () => void testConnection())
     refs.clear.addEventListener('click', () => void clearApiKey())
@@ -416,14 +430,14 @@
       try {
         const result = await window.echo.app.openDataDir()
         if (!result || !result.ok) {
-          setFeedback(
+          void Echo.notice(
             '无法打开数据目录' +
               (result && result.error ? '：' + result.error : '。'),
             'error'
           )
         }
       } catch (error) {
-        setFeedback(Echo.errorMessage(error), 'error')
+        void Echo.notice(Echo.errorMessage(error), 'error')
       }
     })
 

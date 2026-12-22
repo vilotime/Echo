@@ -164,6 +164,8 @@ function createMockServer() {
       }
 
       if (url.pathname === '/models' && req.method === 'GET') {
+        // 让测试能稳定观察到“正在测试连接…”的弹窗状态。
+        await sleep(350)
         if (!authorized) {
           res.writeHead(401, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: { message: 'mock invalid key' } }))

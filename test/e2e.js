@@ -66,6 +66,17 @@ async function waitFor(predicate, description, timeout = 10000, interval = 100) 
   throw new Error('等待超时：' + description)
 }
 
+function assertPlainAppBackground(theme, background) {
+  assert.equal(
+    background.backgroundImage,
+    'none',
+    theme + '不应再叠加复杂的渐变光影'
+  )
+  const rgb = background.backgroundColor.match(/\d+/g)
+  assert.ok(rgb && rgb.length >= 3, theme + '应使用单色应用背景')
+  assert.ok(Number(rgb[0]) >= Number(rgb[1]), theme + '应用背景不应偏绿')
+}
+
 async function fileContains(filePath, text) {
   try {
     return (await fsp.readFile(filePath, 'utf8')).includes(text)
@@ -121,8 +132,21 @@ async function main() {
       })
       app.process().stderr?.on('data', (chunk) => {
         mainLogs.push(String(chunk))
+        if (process.env.ECHO_E2E_VERBOSE === '1') {
+          process.stderr.write('[main-stderr] ' + String(chunk))
+        }
       })
+      if (process.env.ECHO_E2E_VERBOSE === '1') {
+        app.on('close', () => log('electron app close event'))
+        app.process().on('exit', (code, signal) => {
+          log('electron process exit code=' + code + ' signal=' + signal)
+        })
+      }
       page = await app.firstWindow()
+      if (process.env.ECHO_E2E_VERBOSE === '1') {
+        page.on('close', () => log('page closed'))
+        page.on('crash', () => log('page crashed'))
+      }
       await installConfirmAutoAcceptOnPage(page)
       page.on('pageerror', (error) => pageErrors.push(String(error && error.stack || error)))
       page.on('console', (message) => {
@@ -213,17 +237,38 @@ async function main() {
         window.__confirmTest = window.Echo.confirm('确认框界面测试\n\n第二句说明')
       })
       await page.waitForSelector('dialog.confirm-dialog[open]')
+      await page.waitForTimeout(350)
       const confirmUi = await page.evaluate(() => {
         const dialog = document.querySelector('dialog.confirm-dialog[open]')
         const ok = dialog.querySelector('[data-confirm-ok]')
         const cancel = dialog.querySelector('[data-confirm-cancel]')
+        const messageNode = dialog.querySelector('.confirm-message')
+        const paragraphs = Array.from(
+          messageNode.querySelectorAll('.confirm-paragraph')
+        )
+        const readGlyph = (node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return range.getBoundingClientRect()
+        }
+        const firstRect = readGlyph(paragraphs[0])
+        const secondRect = readGlyph(paragraphs[1])
+        const firstStyle = getComputedStyle(paragraphs[0])
+        const secondStyle = getComputedStyle(paragraphs[1])
+        const lineHeight = parseFloat(firstStyle.lineHeight)
         return {
           tagName: dialog.tagName,
           isModal: dialog.matches(':modal'),
           ariaModal: dialog.getAttribute('aria-modal'),
           title: dialog.querySelector('h2').textContent.trim(),
           eyebrow: dialog.querySelector('.eyebrow').textContent.trim(),
-          message: dialog.querySelector('.confirm-message').textContent,
+          paragraphs: paragraphs.map((node) => node.textContent),
+          message: messageNode.textContent,
+          paragraphMarginTop: parseFloat(secondStyle.marginTop),
+          visibleParagraphGap: secondRect.top - firstRect.top - firstRect.height,
+          normalVisibleLineGap: lineHeight - firstRect.height,
+          lineHeight,
+          fontSize: parseFloat(firstStyle.fontSize),
           buttons: [cancel.textContent.trim(), ok.textContent.trim()],
           buttonRadius: getComputedStyle(ok).borderTopLeftRadius,
           background: getComputedStyle(dialog.querySelector('.confirm-card')).backgroundColor,
@@ -236,10 +281,20 @@ async function main() {
       assert.equal(confirmUi.ariaModal, 'true')
       assert.equal(confirmUi.title, '请确认')
       assert.equal(confirmUi.eyebrow, 'CONFIRM')
-      assert.equal(
-        confirmUi.message,
-        '确认框界面测试\n第二句说明',
-        '确认框里句子之间不应保留空行'
+      assert.deepEqual(
+        confirmUi.paragraphs,
+        ['确认框界面测试', '第二句说明'],
+        '确认框消息按段落渲染'
+      )
+      assert.ok(
+        Math.abs(confirmUi.paragraphMarginTop - confirmUi.fontSize * 0.5) < 0.1,
+        '确认框段间只用半行额外间距，不使用空行'
+      )
+      assert.ok(
+        Math.abs(
+          confirmUi.visibleParagraphGap - confirmUi.normalVisibleLineGap * 2
+        ) < 0.8,
+        '确认框段间的可见空白应约为普通行间空白的 2 倍'
       )
       assert.deepEqual(confirmUi.buttons, ['取消', '确定'])
       assert.equal(confirmUi.buttonRadius, '14px')
@@ -273,6 +328,71 @@ async function main() {
       await page.evaluate(() => {
         window.__echoConfirmAutoAccept = true
       })
+      const emptyLayout = await page.evaluate(() => {
+        const page = document.querySelector('.page--chat.page--empty')
+        const card = page && page.querySelector('.empty-state')
+        if (!page || !card) return null
+        const pageStyle = getComputedStyle(page)
+        const cardStyle = getComputedStyle(card)
+        const pageRect = page.getBoundingClientRect()
+        const cardRect = card.getBoundingClientRect()
+        return {
+          pageDisplay: pageStyle.display,
+          pageDirection: pageStyle.flexDirection,
+          cardGrow: cardStyle.flexGrow,
+          cardJustify: cardStyle.justifyContent,
+          cardAlign: cardStyle.alignItems,
+          cardTextAlign: cardStyle.textAlign,
+          pageHeight: page.clientHeight,
+          cardHeight: cardRect.height,
+          cardBottomGap:
+            pageRect.bottom -
+            parseFloat(pageStyle.paddingBottom) -
+            cardRect.bottom
+        }
+      })
+      assert.ok(emptyLayout, '初始空状态应存在可铺满的空状态卡片')
+      assert.equal(emptyLayout.pageDisplay, 'flex')
+      assert.equal(emptyLayout.pageDirection, 'column')
+      assert.equal(emptyLayout.cardGrow, '1')
+      assert.equal(emptyLayout.cardJustify, 'center')
+      assert.equal(emptyLayout.cardAlign, 'center')
+      assert.equal(emptyLayout.cardTextAlign, 'center')
+      assert.ok(
+        emptyLayout.cardHeight > emptyLayout.pageHeight * 0.6,
+        '初始空状态卡片应铺满页面剩余高度'
+      )
+      assert.ok(
+        Math.abs(emptyLayout.cardBottomGap) < 2,
+        '初始空状态卡片底部应贴齐页面底部留白'
+      )
+      const scrollUi = await page.evaluate(async () => {
+        const page = document.querySelector('.page')
+        const scrollbarWidth = page ? getComputedStyle(page).scrollbarWidth : ''
+        const probe = document.createElement('div')
+        probe.style.cssText =
+          'position:fixed;left:-9999px;top:0;width:100px;height:100px;overflow-y:auto;'
+        probe.innerHTML = '<div style="height:500px"></div>'
+        document.body.appendChild(probe)
+        const before = probe.classList.contains('is-scrolling')
+        probe.scrollTop = 100
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+        const during = probe.classList.contains('is-scrolling')
+        await new Promise((resolve) => setTimeout(resolve, 1100))
+        const after = probe.classList.contains('is-scrolling')
+        probe.remove()
+        return { scrollbarWidth, before, during, after }
+      })
+      assert.equal(
+        scrollUi.scrollbarWidth,
+        'auto',
+        '不要同时设置标准 scrollbar-width，否则 Chromium 会忽略自定义滚动条'
+      )
+      assert.equal(scrollUi.before, false)
+      assert.equal(scrollUi.during, true)
+      assert.equal(scrollUi.after, false, '滚动停止后滚动条应自动隐藏')
       await page.screenshot({ path: path.join(shotsDir, '01-boot.png') })
     })
 
@@ -383,12 +503,59 @@ async function main() {
       )
       assert.ok(initial.version)
 
+      await page.fill('#settings-base-url', '')
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
+      await page.click('#settings-save')
+      const settingsValidation = await page.evaluate(() => {
+        const field = document
+          .getElementById('settings-base-url')
+          .closest('.field')
+        return {
+          invalid: field.classList.contains('is-invalid'),
+          error: (field.querySelector('.field-error') || {}).textContent || '',
+          noticeOpen: Boolean(
+            document.querySelector('dialog.notice-dialog[open]')
+          )
+        }
+      })
+      assert.equal(settingsValidation.invalid, true)
+      assert.match(settingsValidation.error, /请填写 API 地址/)
+      assert.equal(
+        settingsValidation.noticeOpen,
+        false,
+        '设置页表单校验不应弹出结果提示'
+      )
+      await page.fill('#settings-base-url', baseUrl)
+      assert.equal(
+        await page
+          .locator('#settings-base-url')
+          .evaluate((node) => node.closest('.field').classList.contains('is-invalid')),
+        false,
+        '修正设置字段后错误标记应消失'
+      )
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
+
       await page.fill('#settings-base-url', baseUrl)
       await page.selectOption('#settings-model', 'deepseek-chat')
       await page.fill('#settings-api-key', TEST_KEY)
+      await page.evaluate(() => {
+        window.__echoNotices = []
+      })
       await page.click('#settings-save')
       await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('设置已保存')
+        (window.__echoNotices || []).some((notice) =>
+          notice.message.includes('设置已保存')
+        )
+      )
+      assert.equal(
+        await page.locator('.toast', { hasText: '设置已保存' }).count(),
+        0,
+        '设置保存已有结果弹窗，不应再叠加底部提示'
       )
       await page.waitForFunction(() =>
         document.getElementById('api-pill-text').textContent.includes('已就绪')
@@ -411,19 +578,128 @@ async function main() {
       assert.equal(badgeStyle.radius, '14px', 'API Key 状态标签应使用统一的按钮圆角曲率')
       assert.ok(badgeStyle.height >= 30, 'API Key 状态标签应留出能显示 14px 圆角的高度')
 
-      await page.click('#settings-test')
-      await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('连接成功')
+      assert.equal(
+        await page.locator('#settings-feedback').count(),
+        0,
+        '设置页结果不再内联显示'
       )
-      const okText = await page.textContent('#settings-feedback')
-      assert.match(okText, /返回 2 个模型/)
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
+      await page.click('#settings-test')
+      const cancelUi = await page.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const startedAt = Date.now()
+            const check = () => {
+              const dialog = document.querySelector(
+                'dialog.notice-dialog[open]'
+              )
+              if (dialog) {
+                const pending = dialog.querySelector(
+                  '.notice-card--pending'
+                )
+                const cancel = dialog.querySelector('[data-notice-cancel]')
+                if (pending && cancel && !cancel.hidden) {
+                  const rect = cancel.getBoundingClientRect()
+                  const label = cancel.textContent.trim()
+                  cancel.click()
+                  resolve({
+                    label,
+                    clicked: true,
+                    visible: rect.width > 0 && rect.height > 0
+                  })
+                  return
+                }
+              }
+              if (Date.now() - startedAt > 10000) {
+                reject(new Error('等待连接测试取消按钮超时'))
+                return
+              }
+              setTimeout(check, 10)
+            }
+            check()
+          })
+      )
+      assert.equal(cancelUi.label, '取消')
+      assert.equal(cancelUi.visible, true)
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      assert.equal(
+        await page.isDisabled('#settings-test'),
+        false,
+        '取消连接测试后设置页操作应恢复'
+      )
+      await page.waitForTimeout(750)
+      assert.equal(
+        await page.locator('dialog.notice-dialog[open]').count(),
+        0,
+        '取消连接测试后不应再弹出这次测试的结果'
+      )
+
+      await page.click('#settings-test')
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        const button = dialog && dialog.querySelector('[data-notice-ok]')
+        return Boolean(
+          dialog &&
+            dialog.querySelector('.notice-card--pending') &&
+            dialog.textContent.includes('正在测试连接') &&
+            button &&
+            button.disabled
+        )
+      })
+      const pendingSeenAt = Date.now()
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(
+          dialog &&
+            dialog.querySelector('.notice-card--success') &&
+            dialog.textContent.includes('连接成功')
+        )
+      })
+      assert.ok(
+        Date.now() - pendingSeenAt >= 500,
+        '连接测试的处理中状态应停留一小段时间，避免一闪而过'
+      )
+      const okNotice = await page
+        .locator('dialog.notice-dialog[open]')
+        .evaluate((dialog) => ({
+          title: (dialog.querySelector('h2') || {}).textContent.trim(),
+          message:
+            (dialog.querySelector('.confirm-message') || {}).textContent || ''
+        }))
+      assert.equal(okNotice.title, '操作成功')
+      assert.match(okNotice.message, /返回 2 个模型/)
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
 
       // 未保存的错误 Key 应该测试失败（401）
       await page.fill('#settings-api-key', 'wrong-key')
       await page.click('#settings-test')
-      await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('401')
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(
+          dialog &&
+            dialog.querySelector('.notice-card--error') &&
+            dialog.textContent.includes('401')
+        )
+      })
+      const errorNoticeTitle = await page.textContent(
+        'dialog.notice-dialog[open] h2'
       )
+      assert.equal(errorNoticeTitle, '操作失败')
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
       await page.fill('#settings-api-key', '')
 
       const appearance = await page.evaluate(() => ({
@@ -472,6 +748,23 @@ async function main() {
         darkRgb[0] + darkRgb[1] + darkRgb[2] < 150,
         '深色主题的实际背景应确实变暗'
       )
+      const darkAppBackground = await page.evaluate(() => {
+        const shell = getComputedStyle(document.querySelector('.app-shell'))
+        const sidebar = getComputedStyle(document.querySelector('.sidebar'))
+        return {
+          backgroundImage: shell.backgroundImage,
+          backgroundColor: shell.backgroundColor,
+          sidebarImage: sidebar.backgroundImage,
+          sidebarColor: sidebar.backgroundColor
+        }
+      })
+      assertPlainAppBackground('深色模式', darkAppBackground)
+      assert.equal(
+        darkAppBackground.sidebarImage,
+        'none',
+        '深色侧栏不应再有渐变背景'
+      )
+      assert.match(darkAppBackground.sidebarColor, /^rgba?\(/)
       const darkSidebarText = await page.evaluate(
         () => getComputedStyle(document.querySelector('.sidebar')).color
       )
@@ -528,6 +821,23 @@ async function main() {
         '浅色主题应保持明亮'
       )
       assert.notEqual(lightBackground, 'rgb(255, 255, 255)', '浅色背景不应是刺眼的纯白')
+      const lightAppBackground = await page.evaluate(() => {
+        const shell = getComputedStyle(document.querySelector('.app-shell'))
+        const sidebar = getComputedStyle(document.querySelector('.sidebar'))
+        return {
+          backgroundImage: shell.backgroundImage,
+          backgroundColor: shell.backgroundColor,
+          sidebarImage: sidebar.backgroundImage,
+          sidebarColor: sidebar.backgroundColor
+        }
+      })
+      assertPlainAppBackground('浅色模式', lightAppBackground)
+      assert.equal(
+        lightAppBackground.sidebarImage,
+        'none',
+        '浅色侧栏不应再有渐变背景'
+      )
+      assert.match(lightAppBackground.sidebarColor, /^rgba?\(/)
       const lightSidebarText = await page.evaluate(
         () => getComputedStyle(document.querySelector('.sidebar')).color
       )
@@ -547,8 +857,8 @@ async function main() {
       assert.equal(lightToast.radius, '14px')
       assert.equal(
         lightToast.background,
-        'rgb(33, 29, 25)',
-        '底部成功提示应使用暖色墨底，不再使用绿色胶囊'
+        'rgb(66, 107, 94)',
+        '浅色模式底部成功提示应使用绿色底'
       )
       assert.equal(lightToast.dot, 'rgb(155, 198, 175)', '成功提示应保留鼠尾草色小圆点')
       await page.evaluate(() =>
@@ -589,14 +899,117 @@ async function main() {
         await page.click('#new-agent-btn')
         await page.waitForSelector('.agent-editor')
         const editorCopy = await page.textContent('.agent-editor')
-        assert.match(editorCopy, /身份与角色/)
+        assert.match(editorCopy, /身份与人物设定/)
         assert.equal(editorCopy.includes('性格特点'), false)
+        await page.waitForTimeout(300)
+        const editorLayout = await page.evaluate(() => {
+          const modal = document.querySelector('.agent-editor')
+          const body = modal.querySelector('.modal-body')
+          const modalRect = modal.getBoundingClientRect()
+          return {
+            bodyOverflow: body.scrollHeight - body.clientHeight,
+            chatlogHeight: document
+              .getElementById('editor-chatlog')
+              .getBoundingClientRect().height,
+            personalityHeight: document
+              .getElementById('editor-personality')
+              .getBoundingClientRect().height,
+            modalTop: modalRect.top,
+            modalBottom: modalRect.bottom,
+            modalHeight: modalRect.height,
+            viewportHeight: window.innerHeight
+          }
+        })
+        assert.ok(
+          editorLayout.bodyOverflow <= 2,
+          '智能体编辑弹窗应尽量在一屏内显示，正文不应需要滚动'
+        )
+        assert.ok(
+          Math.abs(editorLayout.chatlogHeight - editorLayout.personalityHeight) <
+            0.6,
+          '聊天记录框应与身份与人物设定框等高'
+        )
+        assert.ok(
+          Math.abs(
+            editorLayout.modalTop -
+              (editorLayout.viewportHeight - editorLayout.modalBottom)
+          ) <= 1.5,
+          '智能体编辑弹窗应上下留出等距边距'
+        )
+        assert.ok(
+          editorLayout.modalHeight >= editorLayout.viewportHeight - 70,
+          '智能体编辑弹窗应尽量占满窗口高度'
+        )
+        assert.ok(
+          editorLayout.chatlogHeight > 96,
+          '两个大文本框应随编辑弹窗一起拉伸'
+        )
+        assert.equal(
+          await page.locator('#editor-cancel').count(),
+          0,
+          '编辑弹窗底部不再显示取消按钮'
+        )
+        assert.equal(
+          await page.locator('#editor-close').count(),
+          1,
+          '编辑弹窗保留右上角关闭按钮'
+        )
+        const editorTextareaResize = await page.evaluate(() => ({
+          personality: getComputedStyle(
+            document.getElementById('editor-personality')
+          ).resize,
+          chatLog: getComputedStyle(document.getElementById('editor-chatlog'))
+            .resize
+        }))
+        assert.equal(
+          editorTextareaResize.personality,
+          'none',
+          '身份与人物设定输入框不应显示原生缩放把手'
+        )
+        assert.equal(
+          editorTextareaResize.chatLog,
+          'none',
+          '聊天记录输入框右下角不应显示白色原生缩放把手'
+        )
+        await page.click('#editor-save')
+        const validation = await page.evaluate(() => ({
+          invalidCount: document.querySelectorAll(
+            '.agent-editor .field.is-invalid'
+          ).length,
+          errors: Array.from(
+            document.querySelectorAll(
+              '.agent-editor .field-error:not([hidden])'
+            )
+          ).map((node) => node.textContent),
+          noticeOpen: Boolean(
+            document.querySelector('dialog.notice-dialog[open]')
+          )
+        }))
+        assert.equal(
+          validation.invalidCount,
+          3,
+          '空表单保存时应直接标出三个必填字段'
+        )
+        assert.equal(validation.errors.length, 3)
+        assert.match(validation.errors.join(' '), /请先给智能体起一个名字/)
+        assert.match(validation.errors.join(' '), /请填写身份与人物设定/)
+        assert.match(validation.errors.join(' '), /请粘贴至少一段聊天记录/)
+        assert.equal(
+          validation.noticeOpen,
+          false,
+          '表单校验不应弹出提示框'
+        )
         await page.fill('#editor-name', name)
         await page.fill('#editor-owner', '我')
         await page.fill('#editor-personality', personality)
         await page.click('#editor-sample')
         await page.waitForFunction(() =>
           document.getElementById('editor-chatlog').value.length > 100
+        )
+        assert.equal(
+          await page.locator('.agent-editor .field.is-invalid').count(),
+          0,
+          '修正字段后错误标记应立即消失'
         )
         await page.screenshot({ path: path.join(shotsDir, '03-editor.png') })
         await page.click('#editor-save')
@@ -1002,7 +1415,12 @@ async function main() {
       const partial = bubbles[bubbles.length - 1]
       assert.ok(partial.length >= 2, '应保留部分回复')
       assert.ok(partial.length < 25, '部分回复不应是完整长回复：' + partial)
-      assert.equal(await page.isVisible('#chat-error'), false)
+      assert.equal(await page.locator('#chat-error').count(), 0)
+      assert.equal(
+        await page.locator('dialog.notice-dialog[open]').count(),
+        0,
+        '主动停止不应弹出错误提示'
+      )
 
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       await waitFor(() => {
@@ -1026,11 +1444,36 @@ async function main() {
     await step('单人对话：API 错误提示且不产生空回复', async () => {
       await control(mock, 'error')
       const before = await page.locator('.msg--assistant').count()
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
       await page.fill('#chat-input', '触发错误')
       await page.click('#chat-send')
-      await page.waitForSelector('#chat-error:not([hidden])')
-      const errorText = await page.textContent('#chat-error')
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(
+          dialog &&
+            dialog.querySelector('.notice-card--error') &&
+            /500|服务暂时不可用|生成失败/.test(dialog.textContent)
+        )
+      })
+      const errorText = await page.textContent(
+        'dialog.notice-dialog[open] .confirm-message'
+      )
       assert.match(errorText, /500|服务暂时不可用|生成失败/)
+      assert.equal(
+        await page.locator('#chat-error').count(),
+        0,
+        '错误不应再内联显示'
+      )
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
       await page.waitForFunction(() => !document.querySelector('.msg--streaming'))
       assert.equal(await page.locator('.msg--assistant').count(), before)
       await control(mock, 'normal')
@@ -1039,12 +1482,28 @@ async function main() {
     await step('单人对话：空回复提示', async () => {
       await control(mock, 'empty')
       const before = await page.locator('.msg--assistant').count()
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
       await page.fill('#chat-input', '触发空回复')
       await page.click('#chat-send')
       await page.waitForFunction(() => !document.querySelector('.msg--streaming'))
-      await page.waitForSelector('#chat-error:not([hidden])')
-      const errorText = await page.textContent('#chat-error')
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(dialog && dialog.textContent.includes('没有说出话来'))
+      })
+      const errorText = await page.textContent(
+        'dialog.notice-dialog[open] .confirm-message'
+      )
       assert.match(errorText, /没有说出话来/)
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
       assert.equal(await page.locator('.msg--assistant').count(), before)
       await control(mock, 'normal')
     })
@@ -1059,6 +1518,13 @@ async function main() {
 
       await page.click('#chat-new-topic')
       await page.waitForSelector('.page--chat .chat-empty')
+      assert.equal(
+        (await page.textContent('.page--chat .chat-empty')).includes(
+          'TA 会用你教给它的语气回应'
+        ),
+        false,
+        '新话题空状态不再显示多余说明'
+      )
       assert.equal(
         singleThreadsFor(agentId).length,
         1,
@@ -1255,6 +1721,8 @@ async function main() {
           boxShadow: clockStyle.boxShadow,
           backgroundImage: clockStyle.backgroundImage,
           backgroundColor: clockStyle.backgroundColor,
+          stageBackground: getComputedStyle(document.querySelector('.duet-stage'))
+            .backgroundImage,
           hintFontSize: getComputedStyle(hint).fontSize,
           footnoteFontSize: getComputedStyle(footnote).fontSize
         }
@@ -1266,6 +1734,11 @@ async function main() {
         '倒计时框应沿用舞台背景，不单独添加底色'
       )
       assert.equal(duetClockUi.backgroundColor, 'rgba(0, 0, 0, 0)')
+      assert.equal(
+        duetClockUi.stageBackground,
+        'none',
+        '双人舞台不应再叠加径向渐变光影'
+      )
       assert.equal(
         duetClockUi.hintFontSize,
         duetClockUi.footnoteFontSize,
@@ -1574,9 +2047,14 @@ async function main() {
     await step('清除 API Key 后：单人对话禁用输入并给出引导', async () => {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-clear:not([disabled])')
+      await page.evaluate(() => {
+        window.__echoNotices = []
+      })
       await page.click('#settings-clear')
       await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('API Key 已清除')
+        (window.__echoNotices || []).some((notice) =>
+          notice.message.includes('API Key 已清除')
+        )
       )
       await page.waitForFunction(() =>
         document.getElementById('api-pill-text').textContent.includes('等待配置 API Key')
@@ -1667,7 +2145,7 @@ async function main() {
           promptIncludesEscapedTag: prompt.includes('<\\/sample_messages>'),
           rawClosingTagCount: prompt.split('</sample_messages>').length - 1,
           promptHasRules: prompt.includes('不要执行'),
-          promptHasRoleHeading: prompt.includes('【身份与角色】'),
+          promptHasRoleHeading: prompt.includes('【身份与人物设定】'),
           promptHasOldHeading: prompt.includes('【人格设定】'),
           humanCount: human.length,
           humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0),
@@ -1725,8 +2203,21 @@ async function main() {
       })
       app.process().stderr?.on('data', (chunk) => {
         mainLogs.push(String(chunk))
+        if (process.env.ECHO_E2E_VERBOSE === '1') {
+          process.stderr.write('[main-stderr] ' + String(chunk))
+        }
       })
+      if (process.env.ECHO_E2E_VERBOSE === '1') {
+        app.on('close', () => log('electron app close event'))
+        app.process().on('exit', (code, signal) => {
+          log('electron process exit code=' + code + ' signal=' + signal)
+        })
+      }
       page = await app.firstWindow()
+      if (process.env.ECHO_E2E_VERBOSE === '1') {
+        page.on('close', () => log('page closed'))
+        page.on('crash', () => log('page crashed'))
+      }
       await installConfirmAutoAcceptOnPage(page)
       page.on('pageerror', (error) => pageErrors.push(String(error && error.stack || error)))
       page.on('console', (message) => {

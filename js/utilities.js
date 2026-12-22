@@ -67,8 +67,21 @@
       .replace(/^(?:Error|ApiError):\s*/, '')
   }
 
-  let confirmQueue = Promise.resolve()
-  let confirmSequence = 0
+  let dialogQueue = Promise.resolve()
+  let dialogSequence = 0
+
+  function fillDialogMessage(container, message) {
+    const text = String(message == null ? '' : message)
+    const paragraphs = text.replace(/\r\n?/g, '\n').trim().split(/\n{2,}/)
+    for (const raw of paragraphs) {
+      const content = raw.replace(/^\n+|\n+$/g, '')
+      if (!content) continue
+      const paragraph = document.createElement('p')
+      paragraph.className = 'confirm-paragraph'
+      paragraph.textContent = content
+      container.appendChild(paragraph)
+    }
+  }
 
   function openConfirmDialog(message) {
     return new Promise((resolve) => {
@@ -77,8 +90,7 @@
         return
       }
 
-      const text = String(message == null ? '' : message)
-      const sequence = ++confirmSequence
+      const sequence = ++dialogSequence
       const titleId = 'echo-confirm-title-' + sequence
       const messageId = 'echo-confirm-message-' + sequence
       const dialog = document.createElement('dialog')
@@ -95,7 +107,7 @@
         '    </div>' +
         '  </header>' +
         '  <div class="modal-body confirm-body">' +
-        '    <p class="confirm-message" id="' + messageId + '"></p>' +
+        '    <div class="confirm-message" id="' + messageId + '"></div>' +
         '  </div>' +
         '  <footer class="modal-foot">' +
         '    <div class="modal-foot__actions">' +
@@ -104,10 +116,7 @@
         '    </div>' +
         '  </footer>' +
         '</section>'
-      // 确认框空间小，消息里的空行收紧成一个换行，避免句子之间出现大段空白。
-      dialog.querySelector('.confirm-message').textContent = text
-        .replace(/\n{2,}/g, '\n')
-        .trim()
+      fillDialogMessage(dialog.querySelector('.confirm-message'), message)
       document.body.appendChild(dialog)
 
       let settled = false
@@ -162,8 +171,244 @@
       return Promise.resolve(false)
     }
     const run = () => openConfirmDialog(message)
-    const result = confirmQueue.then(run, run)
-    confirmQueue = result.catch(() => false)
+    const result = dialogQueue.then(run, run)
+    dialogQueue = result.catch(() => false)
+    return result
+  }
+
+  function openNoticeDialog(message, kind) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || !document.body) {
+        resolve()
+        return
+      }
+
+      const tone =
+        kind === 'success' || kind === 'error' ? kind : 'info'
+      const title =
+        tone === 'success' ? '操作成功' : tone === 'error' ? '操作失败' : '提示'
+      const eyebrow =
+        tone === 'success' ? 'SUCCESS' : tone === 'error' ? 'ERROR' : 'NOTICE'
+      const sequence = ++dialogSequence
+      const titleId = 'echo-notice-title-' + sequence
+      const messageId = 'echo-notice-message-' + sequence
+      const dialog = document.createElement('dialog')
+      dialog.className = 'notice-dialog'
+      dialog.setAttribute('aria-modal', 'true')
+      dialog.setAttribute('aria-labelledby', titleId)
+      dialog.setAttribute('aria-describedby', messageId)
+      dialog.innerHTML =
+        '<section class="modal confirm-card notice-card notice-card--' +
+        tone +
+        '">' +
+        '  <header class="modal-head confirm-head">' +
+        '    <div>' +
+        '      <p class="eyebrow">' +
+        eyebrow +
+        '</p>' +
+        '      <h2 id="' +
+        titleId +
+        '">' +
+        title +
+        '</h2>' +
+        '    </div>' +
+        '  </header>' +
+        '  <div class="modal-body confirm-body">' +
+        '    <div class="confirm-message" id="' +
+        messageId +
+        '"></div>' +
+        '  </div>' +
+        '  <footer class="modal-foot">' +
+        '    <div class="modal-foot__actions">' +
+        '      <button class="btn btn-primary" type="button" data-notice-ok>知道了</button>' +
+        '    </div>' +
+        '  </footer>' +
+        '</section>'
+      fillDialogMessage(dialog.querySelector('.confirm-message'), message)
+      document.body.appendChild(dialog)
+
+      let settled = false
+      function finish() {
+        if (settled) return
+        settled = true
+        dialog.removeEventListener('cancel', onCancel)
+        dialog.removeEventListener('click', onBackdropClick)
+        dialog.removeEventListener('keydown', stopEscapeBubble)
+        if (dialog.open) dialog.close()
+        dialog.remove()
+        resolve()
+      }
+      function onCancel(event) {
+        event.preventDefault()
+        finish()
+      }
+      function onBackdropClick(event) {
+        if (event.target === dialog) finish()
+      }
+      function stopEscapeBubble(event) {
+        if (event.key === 'Escape') event.stopPropagation()
+      }
+
+      dialog.addEventListener('cancel', onCancel)
+      dialog.addEventListener('click', onBackdropClick)
+      dialog.addEventListener('keydown', stopEscapeBubble)
+      dialog
+        .querySelector('[data-notice-ok]')
+        .addEventListener('click', finish)
+
+      try {
+        dialog.showModal()
+      } catch (error) {
+        console.error('[echo] 结果提示框打开失败：', error)
+        finish()
+        return
+      }
+      dialog.querySelector('[data-notice-ok]').focus()
+    })
+  }
+
+  /**
+   * 先显示处理中、完成后原地切成成功/失败状态的提示框。
+   * 用于 API 连接测试等需要等待结果的操作，避免“正在测试”后再叠一层结果弹窗。
+   */
+  function openPendingNotice(initialMessage, options) {
+    if (typeof document === 'undefined' || !document.body) {
+      return { finish() {}, canceled: false }
+    }
+    const cancelCallback =
+      options && typeof options.onCancel === 'function'
+        ? options.onCancel
+        : null
+    const sequence = ++dialogSequence
+    const titleId = 'echo-notice-title-' + sequence
+    const messageId = 'echo-notice-message-' + sequence
+    const dialog = document.createElement('dialog')
+    dialog.className = 'notice-dialog'
+    dialog.setAttribute('aria-modal', 'true')
+    dialog.setAttribute('aria-labelledby', titleId)
+    dialog.setAttribute('aria-describedby', messageId)
+    dialog.innerHTML =
+      '<section class="modal confirm-card notice-card notice-card--pending">' +
+      '  <header class="modal-head confirm-head">' +
+      '    <div>' +
+      '      <p class="eyebrow">PLEASE WAIT</p>' +
+      '      <h2 id="' +
+      titleId +
+      '">请稍候</h2>' +
+      '    </div>' +
+      '  </header>' +
+      '  <div class="modal-body confirm-body">' +
+      '    <div class="confirm-message" id="' +
+      messageId +
+      '"></div>' +
+      '  </div>' +
+      '  <footer class="modal-foot">' +
+      '    <div class="modal-foot__actions">' +
+      '      <button class="btn btn-ghost" type="button" data-notice-cancel>取消</button>' +
+      '      <button class="btn btn-primary" type="button" data-notice-ok hidden disabled>知道了</button>' +
+      '    </div>' +
+      '  </footer>' +
+      '</section>'
+    const card = dialog.querySelector('.notice-card')
+    const eyebrow = card.querySelector('.eyebrow')
+    const titleEl = card.querySelector('h2')
+    const messageEl = dialog.querySelector('.confirm-message')
+    const button = dialog.querySelector('[data-notice-ok]')
+    const cancelButton = dialog.querySelector('[data-notice-cancel]')
+    fillDialogMessage(messageEl, initialMessage)
+    document.body.appendChild(dialog)
+
+    const view = {
+      ready: false,
+      closed: false,
+      canceled: false,
+      finish(message, kind) {
+        if (view.closed || !dialog.isConnected) return
+        const tone =
+          kind === 'success' || kind === 'error' ? kind : 'info'
+        view.ready = true
+        card.classList.remove(
+          'notice-card--pending',
+          'notice-card--success',
+          'notice-card--error',
+          'notice-card--info'
+        )
+        card.classList.add('notice-card--' + tone)
+        eyebrow.textContent =
+          tone === 'success'
+            ? 'SUCCESS'
+            : tone === 'error'
+              ? 'ERROR'
+              : 'NOTICE'
+        titleEl.textContent =
+          tone === 'success'
+            ? '操作成功'
+            : tone === 'error'
+              ? '操作失败'
+              : '提示'
+        messageEl.innerHTML = ''
+        fillDialogMessage(messageEl, message)
+        cancelButton.hidden = true
+        button.hidden = false
+        button.disabled = false
+        button.focus()
+      }
+    }
+
+    function close() {
+      if (view.closed) return
+      view.closed = true
+      dialog.removeEventListener('cancel', onCancel)
+      dialog.removeEventListener('click', onBackdropClick)
+      dialog.removeEventListener('keydown', stopEscapeBubble)
+      if (dialog.open) dialog.close()
+      dialog.remove()
+    }
+    function onCancel(event) {
+      event.preventDefault()
+      if (view.ready) close()
+    }
+    function onBackdropClick(event) {
+      if (view.ready && event.target === dialog) close()
+    }
+    function stopEscapeBubble(event) {
+      if (event.key === 'Escape') event.stopPropagation()
+      if (event.key === 'Escape' && !view.ready) event.preventDefault()
+    }
+
+    dialog.addEventListener('cancel', onCancel)
+    dialog.addEventListener('click', onBackdropClick)
+    dialog.addEventListener('keydown', stopEscapeBubble)
+    button.addEventListener('click', () => {
+      if (view.ready) close()
+    })
+    cancelButton.addEventListener('click', () => {
+      if (view.ready || view.closed) return
+      view.canceled = true
+      close()
+      if (cancelCallback) cancelCallback()
+    })
+
+    try {
+      dialog.showModal()
+    } catch (error) {
+      console.error('[echo] 处理中提示框打开失败：', error)
+      close()
+    }
+    cancelButton.focus()
+    return view
+  }
+
+  /**
+   * 应用内结果提示框（成功 / 失败）。确认、结果提示共用队列，避免叠加模态层。
+   */
+  function noticeDialog(message, kind) {
+    if (typeof document === 'undefined' || !document.body) {
+      return Promise.resolve()
+    }
+    const run = () => openNoticeDialog(message, kind)
+    const result = dialogQueue.then(run, run)
+    dialogQueue = result.catch(() => undefined)
     return result
   }
 
@@ -171,6 +416,22 @@
     return /^#[0-9a-fA-F]{6}$/.test(String(value || ''))
       ? value
       : '#C8553D'
+  }
+
+  /** 表单校验：直接在对应字段上标记错误，不用弹窗。 */
+  function setFieldInvalid(control, message) {
+    if (!control || typeof control.closest !== 'function') return
+    const field = control.closest('.field')
+    if (!field) return
+    const invalid = Boolean(message)
+    field.classList.toggle('is-invalid', invalid)
+    if (invalid) control.setAttribute('aria-invalid', 'true')
+    else control.removeAttribute('aria-invalid')
+    const hint = field.querySelector('.field-error')
+    if (hint) {
+      hint.textContent = message || ''
+      hint.hidden = !invalid
+    }
   }
 
   function headingCharacter(name) {
@@ -331,6 +592,34 @@
     })
   }
 
+  // 滚动条空闲时完全隐藏；滚动时短暂显示，鼠标移到滑杆上时也可以看到并拖动。
+  ;(function installAutoHideScrollbars() {
+    if (typeof document === 'undefined') return
+    const timers = new WeakMap()
+    function reveal(target) {
+      if (!(target instanceof Element)) return
+      target.classList.add('is-scrolling')
+      const previous = timers.get(target)
+      if (previous) window.clearTimeout(previous)
+      timers.set(
+        target,
+        window.setTimeout(() => {
+          target.classList.remove('is-scrolling')
+          timers.delete(target)
+        }, 900)
+      )
+    }
+    document.addEventListener(
+      'scroll',
+      (event) => {
+        const target = event.target
+        if (target instanceof Element) reveal(target)
+        else if (document.scrollingElement) reveal(document.scrollingElement)
+      },
+      true
+    )
+  })()
+
   Object.assign(Echo, {
     escapeHtml,
     createId,
@@ -339,6 +628,9 @@
     truncate,
     errorMessage,
     confirm: confirmDialog,
+    notice: noticeDialog,
+    pendingNotice: openPendingNotice,
+    setFieldInvalid,
     avatarMarkup,
     toast,
     fillIcons,

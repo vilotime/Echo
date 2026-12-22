@@ -8,10 +8,6 @@
   --paper: #eee8dc;
   --paper-deep: #e4dccd;
   --ambient-base: #ebe4d8;
-  --ambient-base-2: #e5dccd;
-  --ambient-glow-warm: rgba(195, 86, 53, 0.11);
-  --ambient-glow-sage: rgba(66, 107, 94, 0.11);
-  --ambient-glow-gold: rgba(198, 154, 75, 0.1);
   --surface: #f8f3e9;
   --surface-2: #f2ecdf;
   --line: #d7cdbb;
@@ -42,7 +38,7 @@
   --rail-hover-bg: var(--sidebar-hover-bg);
   --selected-bg: #ede3d4;
   --selected-border: #d8cab6;
-  --sidebar-bg: linear-gradient(180deg, rgba(243, 235, 224, 0.86) 0%, rgba(228, 217, 200, 0.92) 100%);
+  --sidebar-bg: rgba(237, 228, 214, 0.92);
   --sidebar-text: #382f26;
   --sidebar-muted: rgba(56, 47, 38, 0.7);
   --sidebar-strong: #2c251e;
@@ -73,7 +69,7 @@
   --scrollbar-thumb: #cbbfab;
   --scrollbar-thumb-hover: #b7aa95;
   --toast-bg: #211d19;
-  --toast-success-bg: var(--toast-bg);
+  --toast-success-bg: #426b5e;
   --toast-success-dot: #9bc6af;
   --toast-success-border: rgba(155, 198, 175, 0.24);
   --toast-error-bg: #743126;
@@ -182,26 +178,40 @@ select option:checked {
   font-weight: 600;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+/* Chromium 121+ 中同时设置 scrollbar-width/color 会让 WebKit 滚动条样式失效。
+   这里只保留自定义 WebKit 样式，页面级和内部滚动区统一使用圆角滑杆。 */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-*::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 *::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
+  border: 0;
   border-radius: 999px;
-  background: var(--scrollbar-thumb);
+  background-color: transparent;
   background-clip: content-box;
 }
 
-*::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
-  background-clip: content-box;
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active,
+*.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
 }
 
 ::selection {
@@ -236,12 +246,7 @@ html.has-window-controls-overlay .window-drag {
   display: flex;
   height: 100vh;
   overflow: hidden;
-  background:
-    radial-gradient(680px 520px at 4% -6%, var(--ambient-glow-warm), transparent 70%),
-    radial-gradient(760px 560px at 0% 104%, var(--ambient-glow-sage), transparent 70%),
-    radial-gradient(900px 620px at 96% -12%, var(--ambient-glow-gold), transparent 72%),
-    radial-gradient(820px 660px at 86% 110%, var(--ambient-glow-sage), transparent 72%),
-    linear-gradient(135deg, var(--ambient-base) 0%, var(--ambient-base-2) 100%);
+  background: var(--ambient-base);
 }
 
 .sidebar {
@@ -872,7 +877,8 @@ html.has-window-controls-overlay .window-drag {
 
 .field > textarea {
   min-height: 72px;
-  resize: vertical;
+  /* 不显示浏览器原生的右下角缩放把手，避免深色模式露出白色直角。 */
+  resize: none;
 }
 
 .field > input::placeholder,
@@ -890,6 +896,37 @@ html.has-window-controls-overlay .window-drag {
 .field > textarea:disabled {
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+/* 表单校验直接把有问题的字段标红，不使用弹窗或整块红色提示条。 */
+.field.is-invalid .field-label {
+  color: var(--danger);
+}
+
+.field.is-invalid > input,
+.field.is-invalid > textarea,
+.field.is-invalid select,
+.field.is-invalid .input-unit {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(181, 70, 51, 0.12);
+}
+
+.field.is-invalid > input:focus,
+.field.is-invalid > textarea:focus,
+.field.is-invalid select:focus,
+.field.is-invalid .input-unit:focus-within {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(181, 70, 51, 0.18);
+}
+
+.field.is-invalid .input-unit input:focus {
+  box-shadow: none;
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 
 .select-wrap {
@@ -1206,6 +1243,25 @@ html.has-window-controls-overlay .window-drag {
   animation: page-in 0.3s ease both;
 }
 
+/* 空状态占满页面剩余高度，文案纵向居中。 */
+.page--empty {
+  display: flex;
+  flex-direction: column;
+}
+
+.page--empty > .empty-state,
+.page--empty > #agent-grid > .empty-state {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.page--empty > #agent-grid {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .empty-state__mark {
   display: inline-flex;
   align-items: center;
@@ -1319,7 +1375,8 @@ html.has-window-controls-overlay .window-drag {
 }
 
 /* 应用内确认框：使用带 ::backdrop 的 <dialog>，外观沿用编辑弹窗。 */
-dialog.confirm-dialog {
+dialog.confirm-dialog,
+dialog.notice-dialog {
   position: fixed;
   inset: 0;
   box-sizing: border-box;
@@ -1335,16 +1392,26 @@ dialog.confirm-dialog {
   overflow: auto;
 }
 
-dialog.confirm-dialog[open] {
+dialog.confirm-dialog[open],
+dialog.notice-dialog[open] {
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-dialog.confirm-dialog::backdrop {
+dialog.confirm-dialog::backdrop,
+dialog.notice-dialog::backdrop {
   background: rgba(27, 23, 19, 0.54);
   backdrop-filter: blur(5px);
   animation: fade-in 0.18s ease both;
+}
+
+.notice-card--success .eyebrow {
+  color: var(--sage);
+}
+
+.notice-card--error .eyebrow {
+  color: var(--danger);
 }
 
 .confirm-card {
@@ -1373,8 +1440,17 @@ dialog.confirm-dialog::backdrop {
   color: var(--ink-soft);
   font-size: 14px;
   line-height: 1.8;
-  white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.confirm-paragraph {
+  margin: 0;
+  white-space: pre-line;
+}
+
+/* 普通行间空白约 0.5em；段间再加 0.5em，使可见段间距约为普通行间的 2 倍。 */
+.confirm-paragraph + .confirm-paragraph {
+  margin-top: 0.5em;
 }
 
 .modal-error {
@@ -1521,9 +1597,38 @@ dialog.confirm-dialog::backdrop {
 }
 
 .field > textarea.chatlog-input {
-  min-height: 170px;
   font-size: 12.5px;
   line-height: 1.8;
+}
+
+/* 编辑弹窗纵向铺满可用高度，两个大文本框同时拉伸并保持等高。 */
+.agent-editor {
+  height: calc(100vh - 68px);
+}
+
+.agent-editor .modal-body {
+  min-height: 0;
+}
+
+.agent-editor .modal-body > .field {
+  flex: 1 1 0;
+}
+
+.agent-editor .field > textarea {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 92px;
+}
+
+/* 聊天记录提示移到字段外后保持原来的紧凑间距。 */
+.agent-editor .modal-body > .hint:last-child {
+  margin-top: -10px;
+}
+
+/* 弹窗底部只保留主按钮，宽度保持不变。 */
+.agent-editor .modal-foot__actions .btn {
+  flex: 0 0 auto;
+  width: 112px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2401,10 +2506,7 @@ dialog.confirm-dialog::backdrop {
   gap: 8px;
   padding: 24px 24px 20px;
   border-bottom: 1px solid var(--line);
-  background:
-    radial-gradient(360px 220px at 16% 0%, rgba(195, 86, 53, 0.1), transparent 70%),
-    radial-gradient(360px 220px at 84% 100%, rgba(66, 107, 94, 0.11), transparent 70%),
-    var(--duet-stage-bg);
+  background: var(--duet-stage-bg);
 }
 
 .spotlight {
@@ -3215,16 +3317,12 @@ dialog.confirm-dialog::backdrop {
   --shadow-soft: 0 18px 45px -28px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.18);
   --shadow-lift: 0 24px 60px -32px rgba(0, 0, 0, 0.7), 0 4px 14px rgba(0, 0, 0, 0.22);
   --ambient-base: #14110e;
-  --ambient-base-2: #1b1713;
-  --ambient-glow-warm: rgba(195, 86, 53, 0.17);
-  --ambient-glow-sage: rgba(66, 107, 94, 0.14);
-  --ambient-glow-gold: rgba(198, 154, 75, 0.06);
   --panel-bg: rgba(32, 27, 22, 0.94);
   --rail-bg-a: rgba(34, 29, 23, 0.74);
   --rail-bg-b: rgba(38, 32, 26, 0.82);
   --selected-bg: #3a2d22;
   --selected-border: #5e4b39;
-  --sidebar-bg: linear-gradient(180deg, rgba(39, 35, 31, 0.9) 0%, rgba(27, 25, 23, 0.94) 100%);
+  --sidebar-bg: rgba(33, 29, 25, 0.92);
   --sidebar-text: #f0e9dc;
   --sidebar-muted: rgba(244, 236, 222, 0.7);
   --sidebar-strong: #fbf5ea;

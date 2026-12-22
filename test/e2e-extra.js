@@ -99,7 +99,7 @@ async function main() {
         avatarDataUrl: null,
         avatarEmoji: '📦',
         avatarColor: '#C8553D',
-        personality: '旧数据的身份与角色。',
+        personality: '旧数据的身份与人物设定。',
         chatLog: '我：旧语料。',
         ownerAlias: '我',
         createdAt: '2026-01-01T00:00:00.000Z',
@@ -212,6 +212,48 @@ async function main() {
       await page.screenshot({ path: path.join(shotsDir, '07-editor-top.png') })
     })
 
+    await step('头像上传失败：结果弹窗且不显示红色内联错误', async () => {
+      const badFile = path.join(runRoot, 'not-image.txt')
+      await fsp.writeFile(badFile, 'not an image', 'utf8')
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
+      await page.setInputFiles('#editor-file', badFile)
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(
+          dialog &&
+            dialog.querySelector('.notice-card--error') &&
+            /PNG|JPEG|WebP/.test(dialog.textContent)
+        )
+      })
+      assert.match(
+        await page.textContent('dialog.notice-dialog[open] .confirm-message'),
+        /PNG|JPEG|WebP/
+      )
+      const avatarHint = await page.evaluate(() => {
+        const hint = document.getElementById('editor-avatar-hint')
+        return {
+          className: hint.className,
+          text: hint.textContent
+        }
+      })
+      assert.equal(
+        avatarHint.className.includes('hint--danger'),
+        false,
+        '头像上传失败时不应保留红色内联提示'
+      )
+      assert.match(avatarHint.text, /当前头像保持不变/)
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
+    })
+
     await step('头像上传：裁切并压缩为 WebP', async () => {
       await page.fill('#editor-name', '头像测试')
       await page.fill('#editor-owner', '我')
@@ -249,9 +291,14 @@ async function main() {
       await page.fill('#settings-base-url', baseUrl)
       await page.selectOption('#settings-model', 'deepseek-reasoner')
       await page.fill('#settings-api-key', TEST_KEY)
+      await page.evaluate(() => {
+        window.__echoNotices = []
+      })
       await page.click('#settings-save')
       await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('设置已保存')
+        (window.__echoNotices || []).some((notice) =>
+          notice.message.includes('设置已保存')
+        )
       )
     })
 
@@ -357,15 +404,31 @@ async function main() {
       await page.waitForSelector('.agent-editor', { state: 'detached' })
       await page.waitForFunction(() => document.querySelectorAll('.agent-card').length === 2)
 
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = false
+        window.__echoNotices = []
+      })
       const badJsonPath = path.join(runRoot, 'bad.json')
       await fsp.writeFile(badJsonPath, '{ not json', 'utf8')
       await app.evaluate(({ dialog }, filePath) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
       }, badJsonPath)
       await page.click('#import-agent-btn')
-      await page.waitForSelector('#agents-alert:not([hidden])')
-      assert.match(await page.textContent('#agents-alert'), /不是有效的 JSON/)
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(dialog && dialog.textContent.includes('不是有效的 JSON'))
+      })
+      assert.match(
+        await page.textContent(
+          'dialog.notice-dialog[open] .confirm-message'
+        ),
+        /不是有效的 JSON/
+      )
       assert.equal(await page.locator('.agent-card').count(), 2)
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
 
       const badVersionPath = path.join(runRoot, 'bad-version.json')
       await fsp.writeFile(
@@ -377,18 +440,33 @@ async function main() {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
       }, badVersionPath)
       await page.click('#import-agent-btn')
-      await page.waitForFunction(() =>
-        document.getElementById('agents-alert').textContent.includes('不支持的智能体文件版本')
-      )
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('dialog.notice-dialog[open]')
+        return Boolean(
+          dialog && dialog.textContent.includes('不支持的智能体文件版本')
+        )
+      })
       assert.equal(await page.locator('.agent-card').count(), 2)
+      await page.click('dialog.notice-dialog[open] [data-notice-ok]')
+      await page.waitForSelector('dialog.notice-dialog[open]', {
+        state: 'detached'
+      })
+      await page.evaluate(() => {
+        window.__echoNoticeAutoAccept = true
+      })
     })
 
     await step('清除 Key 后双人剧场禁用开始并提示', async () => {
       await page.click('[data-nav="settings"]')
       await page.waitForSelector('#settings-clear:not([disabled])')
+      await page.evaluate(() => {
+        window.__echoNotices = []
+      })
       await page.click('#settings-clear')
       await page.waitForFunction(() =>
-        document.getElementById('settings-feedback').textContent.includes('API Key 已清除')
+        (window.__echoNotices || []).some((notice) =>
+          notice.message.includes('API Key 已清除')
+        )
       )
       await page.click('[data-nav="duet"]')
       await page.waitForSelector('#duet-start')

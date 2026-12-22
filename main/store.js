@@ -245,7 +245,7 @@ async function saveAgent(input) {
     }
 
     const name = boundedText(input.name, '名称', 40, true)
-    const personality = boundedText(input.personality, '身份与角色', 4000, true)
+    const personality = boundedText(input.personality, '身份与人物设定', 4000, true)
     const chatLog = boundedText(
       input.chatLog,
       '聊天语录 / 聊天记录',
