@@ -156,6 +156,7 @@
     const consoleAlert = element.querySelector('#duet-console-alert')
     const stageEl = element.querySelector('#duet-stage')
     const transcriptEl = element.querySelector('#duet-transcript')
+    Echo.attachScrollLock(transcriptEl)
     const newTheaterButton = element.querySelector('#duet-new')
     const historyButton = element.querySelector('#duet-history-open')
     const exportButton = element.querySelector('#duet-export')
@@ -1349,6 +1350,10 @@
     /* -------------------------- 对白区域 -------------------------- */
 
     function renderTranscript() {
+      transcriptEl.classList.toggle(
+        'is-scroll-locked',
+        runStatus === 'running'
+      )
       const pair = runAgents || currentPair()
       const hasContent = transcript.length > 0 || Boolean(draft)
 
@@ -1382,7 +1387,7 @@
           (item) => item && item.id === message.agentId
         ) || pair[0]
         const time = isDraft
-          ? '<em class="typing-label">正在接话…</em>'
+          ? '<em class="typing-label">正在输入…</em>'
           : '<time>' + Echo.formatTime(message.createdAt) + '</time>'
         return (
           '<div class="duet-line duet-line--' +
@@ -1407,7 +1412,7 @@
           '>' +
           (isDraft
             ? message.text
-              ? Echo.escapeHtml(Echo.normalizeAssistantText(message.text))
+              ? Echo.escapeHtml(message.text)
               : dots()
             : Echo.escapeHtml(Echo.normalizeAssistantText(message.content))) +
           '</div>' +
@@ -1454,7 +1459,7 @@
         renderTranscript()
         return
       }
-      const text = Echo.normalizeAssistantText(draft.text)
+      const text = draft.text
       if (text) {
         bubble.textContent = text
       } else {
@@ -1487,6 +1492,8 @@
       if (token !== runToken || finishedForToken === token) return
       finishedForToken = token
       stopRequested = true
+
+      if (draft && draft.reveal) draft.reveal.cancel()
 
       if (deadlineTimer) {
         window.clearTimeout(deadlineTimer)
@@ -1537,7 +1544,17 @@
       return new Promise((resolve) => {
         let localText = ''
         let requestId = ''
-        draft = { agentId: agent.id, text: '' }
+        let localReveal = null
+        const draftState = { agentId: agent.id, text: '', reveal: null }
+        localReveal = Echo.createTextReveal({
+          onUpdate(text) {
+            if (draft !== draftState) return
+            draftState.text = text
+            updateDraftBubble()
+          }
+        })
+        draftState.reveal = localReveal
+        draft = draftState
         renderTranscript()
 
         try {
@@ -1552,17 +1569,22 @@
               onDelta(delta) {
                 if (token !== runToken || stopRequested) return
                 localText += delta
-                if (draft) {
-                  draft.text = localText
-                  updateDraftBubble()
-                }
+                localReveal.setTarget(
+                  Echo.normalizeAssistantText(localText)
+                )
               },
               onDone() {
                 if (activeRequestId === requestId) activeRequestId = null
-                resolve({ ok: true, text: localText })
+                localReveal.setTarget(
+                  Echo.normalizeAssistantText(localText)
+                )
+                void localReveal.wait().then(() => {
+                  resolve({ ok: true, text: localText })
+                })
               },
               onError(error) {
                 if (activeRequestId === requestId) activeRequestId = null
+                localReveal.cancel()
                 if (token !== runToken || stopRequested) {
                   resolve({ ok: false, aborted: true })
                   return
@@ -1580,6 +1602,7 @@
           )
           activeRequestId = requestId
         } catch (error) {
+          localReveal.cancel()
           activeRequestId = null
           resolve({ ok: false, error: Echo.errorMessage(error) })
         }

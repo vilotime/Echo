@@ -665,8 +665,8 @@
         })
         .join('')
 
-      const streamingText = showStreaming
-        ? Echo.normalizeAssistantText(streaming.text)
+      const streamingText = showStreaming && streaming.reveal
+        ? streaming.reveal.getText()
         : ''
       const streamingHtml = showStreaming
         ? '<div class="msg msg--assistant msg--streaming">' +
@@ -704,7 +704,7 @@
         renderMessages()
         return
       }
-      const text = Echo.normalizeAssistantText(streaming.text)
+      const text = streaming.reveal ? streaming.reveal.getText() : ''
       if (text) {
         bubble.textContent = text
       } else {
@@ -960,9 +960,16 @@
         threadId,
         text: '',
         stopping: false,
+        networkDone: false,
         autoTitle: isNewTopic,
-        autoTitleScheduled: false
+        autoTitleScheduled: false,
+        reveal: null
       }
+      local.reveal = Echo.createTextReveal({
+        onUpdate() {
+          if (streaming === local) updateStreamingBubble()
+        }
+      })
       streaming = local
       renderAll()
       focusInputSoon()
@@ -980,35 +987,41 @@
             onDelta(delta) {
               if (streaming !== local) return
               local.text += delta
-              updateStreamingBubble()
+              local.reveal.setTarget(Echo.normalizeAssistantText(local.text))
             },
             onDone() {
               if (streaming !== local) return
-              const reply = Echo.normalizeAssistantText(local.text)
-              streaming = null
-              if (reply) {
-                appendMessage({
-                  id: Echo.createId('msg'),
-                  role: 'assistant',
-                  content: reply,
-                  createdAt: new Date().toISOString()
-                })
-                const saved = persistCurrentThread(
-                  agent.id,
-                  threadId,
-                  selectedMessages.slice()
-                )
-                if (local.autoTitle && !local.autoTitleScheduled) {
-                  local.autoTitleScheduled = true
-                  requestAutoTitle(threadId, saved)
+              local.networkDone = true
+              local.reveal.setTarget(Echo.normalizeAssistantText(local.text))
+              void local.reveal.wait().then(() => {
+                if (streaming !== local) return
+                const reply = Echo.normalizeAssistantText(local.text)
+                streaming = null
+                if (reply) {
+                  appendMessage({
+                    id: Echo.createId('msg'),
+                    role: 'assistant',
+                    content: reply,
+                    createdAt: new Date().toISOString()
+                  })
+                  const saved = persistCurrentThread(
+                    agent.id,
+                    threadId,
+                    selectedMessages.slice()
+                  )
+                  if (local.autoTitle && !local.autoTitleScheduled) {
+                    local.autoTitleScheduled = true
+                    requestAutoTitle(threadId, saved)
+                  }
+                } else {
+                  showChatError('TA 这次没有说出话来，再试一次？')
                 }
-              } else {
-                showChatError('TA 这次没有说出话来，再试一次？')
-              }
-              afterStreamEnds()
+                afterStreamEnds()
+              })
             },
             onError(error) {
               if (streaming !== local) return
+              if (local.reveal) local.reveal.cancel()
               const partial = Echo.normalizeAssistantText(local.text)
               streaming = null
               if (partial) {
@@ -1053,7 +1066,9 @@
       if (!streaming) return
       streaming.stopping = true
       syncControls()
-      if (streaming.requestId) {
+      if (streaming.networkDone) {
+        if (streaming.reveal) streaming.reveal.finish()
+      } else if (streaming.requestId) {
         window.echo.ai.abort(streaming.requestId)
       }
       focusInputSoon()
@@ -1191,6 +1206,7 @@
         loadToken += 1
         const active = streaming
         streaming = null
+        if (active && active.reveal) active.reveal.cancel()
         if (active && active.requestId) {
           window.echo.ai.abort(active.requestId)
         }

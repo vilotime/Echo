@@ -1260,6 +1260,19 @@ async function main() {
       await page.fill('#chat-input', '你好，测试一下')
       await page.click('#chat-send')
       await page.waitForSelector('.msg--streaming')
+      const chatStreamingLayout = await page.evaluate(() => {
+        const scroll = document.getElementById('chat-scroll')
+        const meta = document.querySelector('.msg--streaming .msg__meta')
+        return {
+          scrollbarGutter: getComputedStyle(scroll).scrollbarGutter,
+          metaHeight: meta.getBoundingClientRect().height
+        }
+      })
+      assert.equal(
+        chatStreamingLayout.scrollbarGutter,
+        'stable',
+        '聊天滚动区应预留固定滚动条空间'
+      )
       assert.equal(
         await page.evaluate(() => document.activeElement && document.activeElement.id),
         'chat-input',
@@ -1268,6 +1281,16 @@ async function main() {
       await page.waitForFunction(() =>
         !document.querySelector('.msg--streaming') &&
         document.querySelectorAll('.msg--assistant').length === 1
+      )
+      const chatFinalMetaHeight = await page.evaluate(
+        () =>
+          document
+            .querySelector('.msg--assistant .msg__meta')
+            .getBoundingClientRect().height
+      )
+      assert.ok(
+        Math.abs(chatFinalMetaHeight - chatStreamingLayout.metaHeight) < 0.5,
+        '正在输入与最终消息头部高度应一致'
       )
       const reply = await page.textContent('.msg--assistant .bubble')
       assert.match(reply, /这是第\d+条测试回复，收到啦。/)
@@ -2298,6 +2321,24 @@ async function main() {
     await step('双人剧场：到点自动结束', async () => {
       await page.click('#duet-start')
       await page.waitForSelector('#duet-stop:not([hidden])')
+      const duetScrollLock = await page.evaluate(() => {
+        const area = document.getElementById('duet-transcript')
+        const wheel = new WheelEvent('wheel', {
+          deltaY: -120,
+          bubbles: true,
+          cancelable: true
+        })
+        return {
+          locked: area.classList.contains('is-scroll-locked'),
+          wheelPrevented: !area.dispatchEvent(wheel)
+        }
+      })
+      assert.equal(duetScrollLock.locked, true, '双人剧场运行期间应锁定滚动')
+      assert.equal(
+        duetScrollLock.wheelPrevented,
+        true,
+        '双人剧场运行期间应阻止用户滚动'
+      )
       await page.waitForFunction(
         () => {
           const start = document.getElementById('duet-start')
@@ -2326,9 +2367,21 @@ async function main() {
         return {
           top: area.scrollTop,
           clientHeight: area.clientHeight,
-          scrollHeight: area.scrollHeight
+          scrollHeight: area.scrollHeight,
+          locked: area.classList.contains('is-scroll-locked'),
+          scrollbarGutter: getComputedStyle(area).scrollbarGutter
         }
       })
+      assert.equal(
+        transcriptScroll.locked,
+        false,
+        '双人剧场结束后应解除滚动锁定'
+      )
+      assert.equal(
+        transcriptScroll.scrollbarGutter,
+        'stable',
+        '双人剧场对白区应预留固定滚动条空间'
+      )
       assert.ok(
         transcriptScroll.scrollHeight > transcriptScroll.clientHeight,
         '自动结束的对白应超过可视高度，以便验证滚动位置'
@@ -2535,6 +2588,11 @@ async function main() {
             prompt.includes('就慢慢变成通用 AI 助手') &&
             prompt.includes('如果上一句已经偏离本人，下一句要拉回来'),
           promptHasOldSplitWording: prompt.includes('消息拆分方式'),
+          promptHasNoFinalPeriodRule:
+            prompt.includes('正常情况不要在回复末尾加句号') &&
+            prompt.includes('只发一个标点、表情或极短反应时按原样发送'),
+          standalonePeriodPreserved:
+            window.Echo.normalizeAssistantText('。') === '。',
           humanCount: human.length,
           humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0),
           ownerOnly: {
@@ -2581,6 +2639,8 @@ async function main() {
       assert.equal(result.promptHasRealismRule, true)
       assert.equal(result.promptHasPersonaAnchor, true)
       assert.equal(result.promptHasOldSplitWording, false)
+      assert.equal(result.promptHasNoFinalPeriodRule, true)
+      assert.equal(result.standalonePeriodPreserved, true)
       for (const [name, passed] of Object.entries(result.ownerOnly)) {
         assert.equal(passed, true, '语料本人发言提取失败：' + name)
       }

@@ -227,6 +227,13 @@ select option:checked {
   display: none;
 }
 
+/* 生成期间锁定滚动，只隐藏滑块，保留滚动条宽度，避免内容宽度跳动。 */
+.is-scroll-locked::-webkit-scrollbar-thumb,
+.is-scroll-locked::-webkit-scrollbar-thumb:hover,
+.is-scroll-locked::-webkit-scrollbar-thumb:active {
+  background-color: transparent !important;
+}
+
 ::selection {
   background: rgba(195, 86, 53, 0.18);
 }
@@ -2031,6 +2038,7 @@ dialog.notice-dialog::backdrop {
   min-height: 0;
   padding: 21px 22px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .chat-empty {
@@ -2130,6 +2138,8 @@ dialog.notice-dialog::backdrop {
   padding: 0 4px;
   color: var(--faint);
   font-size: 10.5px;
+  line-height: 17px;
+  white-space: nowrap;
 }
 
 .msg--user .msg__meta {
@@ -2139,6 +2149,22 @@ dialog.notice-dialog::backdrop {
 .msg__meta span {
   color: var(--muted);
   font-weight: 600;
+}
+
+.msg--assistant .msg__meta > span:first-child,
+.duet-line__meta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg__meta > time,
+.msg__meta > .typing-label,
+.duet-line__meta > time,
+.duet-line__meta > .typing-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .bubble {
@@ -2657,6 +2683,7 @@ dialog.notice-dialog::backdrop {
   min-height: 0;
   padding: 19px 24px 26px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .transcript-empty {
@@ -2727,6 +2754,8 @@ dialog.notice-dialog::backdrop {
   padding: 0 4px;
   color: var(--faint);
   font-size: 10.5px;
+  line-height: 17px;
+  white-space: nowrap;
 }
 
 .duet-line--right .duet-line__meta {
@@ -3421,10 +3450,11 @@ dialog.notice-dialog::backdrop {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   min-height: 0;
   padding: 4px 24px 30px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .story-empty {
@@ -3495,6 +3525,7 @@ dialog.notice-dialog::backdrop {
   line-height: 1.95;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+  cursor: text;
 }
 
 .story-prose--paragraphs {
@@ -3506,6 +3537,7 @@ dialog.notice-dialog::backdrop {
 
 .story-prose--paragraphs > p {
   margin: 0;
+  text-indent: 2em;
   white-space: pre-wrap;
 }
 

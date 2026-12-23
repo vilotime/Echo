@@ -3,6 +3,8 @@
 
   const Echo = (window.Echo = window.Echo || {})
 
+  const STREAM_REVEAL_INTERVAL_MS = 24
+
   const ESCAPE_MAP = {
     '&': '&amp;',
     '<': '&lt;',
@@ -632,7 +634,150 @@
     )
   })()
 
+  /**
+   * 生成期间通过容器上的 .is-scroll-locked 锁定用户滚动。
+   * 只拦截用户输入；程序化的 scrollTop 自动跟随不受影响。
+   */
+  function attachScrollLock(container) {
+    if (!container) return
+    const locked = () => container.classList.contains('is-scroll-locked')
+    const blockPointerScroll = (event) => {
+      if (locked()) event.preventDefault()
+    }
+    const scrollKeys = new Set([
+      'ArrowUp',
+      'ArrowDown',
+      'PageUp',
+      'PageDown',
+      'Home',
+      'End',
+      ' '
+    ])
+    container.addEventListener('wheel', blockPointerScroll, { passive: false })
+    container.addEventListener('touchmove', blockPointerScroll, {
+      passive: false
+    })
+    container.addEventListener('keydown', (event) => {
+      if (locked() && scrollKeys.has(event.key)) event.preventDefault()
+    })
+    container.addEventListener('scroll', () => {
+      if (!locked()) return
+      if (
+        container.scrollTop + container.clientHeight <
+        container.scrollHeight - 1
+      ) {
+        container.scrollTop = container.scrollHeight
+      }
+    })
+  }
+
+  /**
+   * 按 STREAM_REVEAL_INTERVAL_MS 逐字显示一段会持续增长的文本。
+   * 输入法式的流式文本每次先整体规范化，再通过 setTarget 传入；显示结果通过
+   * onUpdate 回调，调用方可以用 wait() 等它追上最新目标。
+   */
+  function createTextReveal(options) {
+    const settings = options || {}
+    const interval =
+      Number(settings.interval) > 0
+        ? Number(settings.interval)
+        : STREAM_REVEAL_INTERVAL_MS
+    const onUpdate =
+      typeof settings.onUpdate === 'function' ? settings.onUpdate : () => {}
+    let targetChars = []
+    let shownChars = []
+    let timer = 0
+    let cancelled = false
+    let waiters = []
+
+    const getText = () => shownChars.join('')
+
+    const settle = () => {
+      if (shownChars.length < targetChars.length) return
+      const resolvers = waiters.splice(0)
+      for (const resolve of resolvers) resolve()
+    }
+
+    const schedule = () => {
+      if (cancelled || timer) return
+      if (shownChars.length >= targetChars.length) {
+        settle()
+        return
+      }
+      timer = window.setTimeout(() => {
+        timer = 0
+        if (cancelled) return
+        if (shownChars.length < targetChars.length) {
+          shownChars.push(targetChars[shownChars.length])
+          onUpdate(getText())
+        }
+        if (shownChars.length < targetChars.length) schedule()
+        else settle()
+      }, interval)
+    }
+
+    const setTarget = (value) => {
+      if (cancelled) return
+      const next = Array.from(String(value == null ? '' : value))
+      let common = 0
+      while (
+        common < shownChars.length &&
+        common < next.length &&
+        shownChars[common] === next[common]
+      ) {
+        common += 1
+      }
+      if (common < shownChars.length) {
+        shownChars = next.slice(0, common)
+        onUpdate(getText())
+      }
+      targetChars = next
+      if (shownChars.length > targetChars.length) {
+        shownChars = targetChars.slice()
+        onUpdate(getText())
+      }
+      if (shownChars.length < targetChars.length) schedule()
+      else settle()
+    }
+
+    const wait = () =>
+      new Promise((resolve) => {
+        if (cancelled || shownChars.length >= targetChars.length) {
+          resolve()
+        } else {
+          waiters.push(resolve)
+        }
+      })
+
+    const finish = () => {
+      if (cancelled) return
+      if (timer) {
+        window.clearTimeout(timer)
+        timer = 0
+      }
+      if (shownChars.length < targetChars.length) {
+        shownChars = targetChars.slice()
+        onUpdate(getText())
+      }
+      settle()
+    }
+
+    const cancel = () => {
+      if (cancelled) return
+      cancelled = true
+      if (timer) {
+        window.clearTimeout(timer)
+        timer = 0
+      }
+      const resolvers = waiters.splice(0)
+      for (const resolve of resolvers) resolve()
+    }
+
+    return { getText, setTarget, wait, finish, cancel }
+  }
+
   Object.assign(Echo, {
+    STREAM_REVEAL_INTERVAL_MS,
     escapeHtml,
     createId,
     formatTime,
@@ -648,6 +793,8 @@
     toast,
     fillIcons,
     attachAutoResize,
+    attachScrollLock,
+    createTextReveal,
     fileToAvatarDataUrl
   })
 })()

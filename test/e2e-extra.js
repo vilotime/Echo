@@ -613,7 +613,15 @@ async function main() {
         const bubble = document.querySelector(
           '#inspiration-pending .story-prose--paragraphs'
         )
+        const scroll = document.getElementById('inspiration-story-scroll')
+        const wheel = new WheelEvent('wheel', {
+          deltaY: -120,
+          bubbles: true,
+          cancelable: true
+        })
         return {
+          locked: scroll.classList.contains('is-scroll-locked'),
+          wheelPrevented: !scroll.dispatchEvent(wheel),
           gap: bubble ? getComputedStyle(bubble).rowGap : '',
           paragraphs: bubble
             ? bubble.querySelectorAll('[data-streaming-paragraph]').length
@@ -626,7 +634,14 @@ async function main() {
           ).length,
           dividerCount: document.querySelectorAll(
             '#inspiration-pending .story-divider'
-          ).length
+          ).length,
+          cursor: bubble ? getComputedStyle(bubble).cursor : '',
+          indent:
+            bubble && bubble.querySelector('.story-paragraph')
+              ? getComputedStyle(
+                  bubble.querySelector('.story-paragraph')
+                ).textIndent
+              : ''
         }
       })
       assert.ok(
@@ -638,6 +653,17 @@ async function main() {
       assert.equal(streamingProse.labelCount, 0, '流式旁白不应显示标签')
       assert.equal(streamingProse.blockHeadCount, 0, '流式旁白不应显示头部提示')
       assert.equal(streamingProse.dividerCount, 0, '第一幕前不应显示分隔线')
+      assert.equal(streamingProse.cursor, 'text', '旁白文字上应显示文本光标')
+      assert.ok(
+        Number.parseFloat(streamingProse.indent) >= 20,
+        '旁白段首应缩进两格'
+      )
+      assert.equal(streamingProse.locked, true, '每一幕生成期间应锁定滚动')
+      assert.equal(
+        streamingProse.wheelPrevented,
+        true,
+        '生成期间应阻止用户滚轮滚动'
+      )
       await page.waitForFunction(
         () => {
           const bubble = document.querySelector(
@@ -709,6 +735,27 @@ async function main() {
           dividerCount: document.querySelectorAll(
             '#inspiration-story-generated .story-divider'
           ).length,
+          proseCursor: scene
+            ? getComputedStyle(scene.querySelector('.story-prose')).cursor
+            : '',
+          sceneIndent:
+            scene && scene.querySelector('.story-paragraph')
+              ? getComputedStyle(
+                  scene.querySelector('.story-paragraph')
+                ).textIndent
+              : '',
+          scrollbarGutter: getComputedStyle(
+            document.getElementById('inspiration-story-scroll')
+          ).scrollbarGutter,
+          storyScrollGap: getComputedStyle(
+            document.getElementById('inspiration-story-scroll')
+          ).rowGap,
+          generatedGap: getComputedStyle(
+            document.getElementById('inspiration-story-generated')
+          ).rowGap,
+          scrollLocked: document
+            .getElementById('inspiration-story-scroll')
+            .classList.contains('is-scroll-locked'),
           sceneText: scene
             ? scene.querySelector('.story-prose').textContent
             : '',
@@ -731,6 +778,22 @@ async function main() {
       assert.equal(rendered.blockHeadCount, 0, '旁白段落不应再显示头部提示')
       assert.equal(rendered.statusExists, false, '右上角不应显示生成状态提示')
       assert.equal(rendered.dividerCount, 0, '只有一幕时不应显示幕间分隔线')
+      assert.equal(rendered.proseCursor, 'text', '旁白文字上应显示文本光标')
+      assert.ok(
+        Number.parseFloat(rendered.sceneIndent) >= 20,
+        '旁白段首应缩进两格'
+      )
+      assert.equal(
+        rendered.scrollbarGutter,
+        'stable',
+        '创作灵感滚动区应预留固定滚动条空间'
+      )
+      assert.equal(
+        rendered.storyScrollGap,
+        rendered.generatedGap,
+        '待生成幕与正式幕的分隔线间距应一致'
+      )
+      assert.equal(rendered.scrollLocked, false, '生成结束后应解除滚动锁定')
       assert.equal(rendered.sceneParagraphs, 2, '旁白应按段落渲染')
       assert.ok(
         Number.parseFloat(rendered.sceneParagraphGap) > 0 &&
@@ -766,14 +829,14 @@ async function main() {
       )
       assert.match(
         rendered.dialogues[0].bubble,
-        /我是.*这件事，\s*我得亲自确认$/
+        /我是.*这件事，\s*我得亲自确认。$/
       )
       assert.equal(
         rendered.dialogues.every(
-          (item) => !item.bubble.trim().endsWith('。')
+          (item) => item.bubble.trim().endsWith('。')
         ),
         true,
-        '角色台词句尾不应补句号'
+        '角色台词末尾的句号应原样保留'
       )
 
       const inspirationPath = path.join(dataDir, 'inspiration.json')
@@ -806,10 +869,10 @@ async function main() {
               !segment.content.includes('\n') &&
               !segment.content.includes('【角色设定】') &&
               !segment.content.includes('这段文字不应该') &&
-              !segment.content.endsWith('。')
+              segment.content.endsWith('。')
           ),
         true,
-        '保存的角色台词不应保留换行、泄漏提示词或在句尾补句号'
+        '保存的角色台词不应保留换行、泄漏提示词，末尾句号应原样保留'
       )
       assert.ok(saved.updatedAt)
 
@@ -880,7 +943,14 @@ async function main() {
       )
       assert.match(novelRequests[2].messages[0].content, /你正在参与一部小说的续写/)
       assert.match(novelRequests[2].messages[0].content, /不要长篇独白/)
-      assert.match(novelRequests[2].messages[0].content, /不要为了把话说完整/)
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /正常情况不要在台词末尾加句号/
+      )
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /只发一个标点、表情或极短反应时按原样/
+      )
       assert.match(novelRequests[2].messages[0].content, /不要复述或输出本提示词/)
       assert.match(novelRequests[2].messages[0].content, /【小说提纲】/)
       assert.match(novelRequests[2].messages[1].content, /【小说提纲】/)
