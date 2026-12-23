@@ -37,7 +37,7 @@
       '  <div>' +
       '    <p class="eyebrow">AGENT LIBRARY · 你的角色库</p>' +
       '    <h1>智能体库</h1>' +
-      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。身份与人物设定、聊天语料会直接成为提示词，让 TA 在对话里学会你说话的方式。</p>' +
+      '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。</p>' +
       '  </div>' +
       '  <div class="page-actions">' +
       '    <button class="btn btn-ghost" type="button" id="import-agent-btn">' +

@@ -1841,17 +1841,13 @@ async function main() {
 
       const duetClockUi = await page.evaluate(() => {
         const clock = document.querySelector('.duet-clock')
-        const hint = document.querySelector('.duet-console > .hint')
-        const footnote = document.querySelector('.duet-console > .console-footnote')
         const clockStyle = getComputedStyle(clock)
         return {
           boxShadow: clockStyle.boxShadow,
           backgroundImage: clockStyle.backgroundImage,
           backgroundColor: clockStyle.backgroundColor,
           stageBackground: getComputedStyle(document.querySelector('.duet-stage'))
-            .backgroundImage,
-          hintFontSize: getComputedStyle(hint).fontSize,
-          footnoteFontSize: getComputedStyle(footnote).fontSize
+            .backgroundImage
         }
       })
       assert.equal(duetClockUi.boxShadow, 'none', '倒计时框不要添加刻意的阴影')
@@ -1867,9 +1863,14 @@ async function main() {
         '双人舞台不应再叠加径向渐变光影'
       )
       assert.equal(
-        duetClockUi.hintFontSize,
-        duetClockUi.footnoteFontSize,
-        '双人剧场导演台的两段小字提示字号应一致'
+        await page.locator('.duet-console > .hint').count(),
+        0,
+        '导演台不应再显示倒计时、间隔与轮数说明'
+      )
+      assert.equal(
+        await page.locator('.console-footnote').count(),
+        0,
+        '导演台不应再显示 API 发送与本地计时说明'
       )
 
       const duetShell = await page.evaluate(() => {

@@ -2504,13 +2504,6 @@ dialog.notice-dialog::backdrop {
   gap: 8px;
 }
 
-.console-footnote {
-  margin: 0;
-  color: var(--faint);
-  font-size: 11.5px;
-  line-height: 1.7;
-}
-
 .theater {
   display: flex;
   flex-direction: column;

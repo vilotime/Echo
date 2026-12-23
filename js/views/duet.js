@@ -121,9 +121,6 @@
       '        <span class="field-error" id="duet-interval-error" hidden></span>' +
       '      </label>' +
       '    </div>' +
-      '    <p class="hint">倒计时结束会自动停；每句说完后停顿指定秒数，再轮到下一位。单场最多 ' +
-      MAX_TURNS +
-      ' 轮。</p>' +
       '    <div class="console-alert" id="duet-console-alert" hidden></div>' +
       '    <div class="console-actions">' +
       '      <button class="btn btn-primary btn-block" type="button" id="duet-start">' +
@@ -133,7 +130,6 @@
       Echo.icon('stop', 15) +
       '提前结束</button>' +
       '    </div>' +
-      '    <p class="console-footnote">对谈内容会发送给 DeepSeek API。设定的时长与间隔只在本机计时。</p>' +
       '  </aside>' +
       '  <section class="theater">' +
       '    <div class="duet-stage" id="duet-stage"></div>' +

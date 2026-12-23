@@ -68,7 +68,7 @@
       '  <div>' +
       '    <p class="eyebrow">STORY SEEDS · 创作灵感</p>' +
       '    <h1>让故事接着往下写</h1>' +
-      '    <p class="page-desc">填入前文概要与小说提纲，选好角色，接着往下写。</p>' +
+      '    <p class="page-desc">填入前文概要与小说提纲，选好角色，情节继续往下发展。</p>' +
       '  </div>' +
       (showActions
         ? '<div class="page-actions">' +
@@ -432,8 +432,8 @@
       Echo.icon('inspire', 26) +
       '</div>' +
       '        <p class="eyebrow">A QUIET PAGE</p>' +
-      '        <h3>这里只显示续写内容</h3>' +
-      '        <p>选好前文概要和角色后，点击「续写下一幕」开始。</p>' +
+      '        <h3>这里展示续写内容</h3>' +
+      '        <p>配置好所有内容之后，点击「续写下一幕」开始。</p>' +
       '      </div>' +
       '      <div class="story-generated" id="inspiration-story-generated"></div>' +
       '      <div class="story-streaming" id="inspiration-pending" hidden></div>' +

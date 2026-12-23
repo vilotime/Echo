@@ -31,7 +31,7 @@
         return '还没有保存 API Key。请先在 platform.deepseek.com 创建一个，再粘贴到下方。'
       }
       if (settings.apiKeyStorage === 'encrypted') {
-        return 'Key 已保存在本机，并由系统安全存储加密。页面脚本无法读取它。'
+        return 'Key 已保存在本机，并由系统安全存储加密。'
       }
       return (
         '系统安全存储不可用，Key 目前以 Base64（并非加密）保存在本机数据目录的 secrets.json 中。请保护这台设备和该目录的访问权限。'
@@ -43,7 +43,7 @@
       '  <div>' +
       '    <p class="eyebrow">SETTINGS · 连接与数据</p>' +
       '    <h1>设置</h1>' +
-      '    <p class="page-desc">配置 DeepSeek API 连接。API Key 仅保存在本机，由应用在后台调用模型时使用。</p>' +
+      '    <p class="page-desc">配置软件设置与连接。API Key 仅保存在本机，由应用在后台调用模型时使用。</p>' +
       '  </div>' +
       '</header>' +
       '<div class="settings-layout">' +
