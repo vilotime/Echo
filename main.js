@@ -137,7 +137,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 900,
-    minWidth: 1024,
+    minWidth: 1180,
     minHeight: 680,
     show: false,
     title: 'Echo智能体',

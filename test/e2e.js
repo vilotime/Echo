@@ -173,7 +173,7 @@ async function main() {
         fatalHidden: document.getElementById('fatal-root').hidden,
         loadingHidden: document.getElementById('app-loading').hidden,
         navCount: document.querySelectorAll('.nav-item').length,
-        apiPill: document.getElementById('api-pill-text').textContent,
+        apiPillExists: Boolean(document.getElementById('api-pill')),
         titleAttrs: document.querySelectorAll('[title]').length,
         themePreference: window.EchoTheme && window.EchoTheme.get(),
         dataTheme: document.documentElement.dataset.theme,
@@ -206,6 +206,15 @@ async function main() {
         return win ? win.getTitle() : null
       })
       assert.equal(nativeTitle, 'Echo智能体', '任务栏显示的窗口标题应为 Echo智能体')
+      const minWindowSize = await app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        return win ? win.getMinimumSize() : null
+      })
+      assert.deepEqual(
+        minWindowSize,
+        [1180, 680],
+        '应用窗口最小宽度应限制为 1180，避免布局过窄'
+      )
       if (process.platform === 'win32' || process.platform === 'linux') {
         assert.ok(
           info.windowOverlay && info.windowOverlay.visible,
@@ -247,7 +256,11 @@ async function main() {
       assert.equal(info.fatalHidden, true)
       assert.equal(info.loadingHidden, true)
       assert.equal(info.navCount, 5)
-      assert.match(info.apiPill, /等待配置 API Key/)
+      assert.equal(
+        info.apiPillExists,
+        false,
+        '侧栏底部不应再显示 API 状态胶囊'
+      )
       assert.equal(info.titleAttrs, 0, '界面不应再使用原生 title 悬浮提示')
       assert.equal(info.themePreference, 'dark')
       assert.equal(info.dataTheme, 'dark')
@@ -455,6 +468,9 @@ async function main() {
       await page.waitForSelector('#settings-form')
       assert.equal(await page.title(), 'Echo智能体', '切换到设置页后窗口标题仍需保持 Echo智能体')
       const initial = await page.evaluate(() => {
+        const pageEl = document.querySelector('.page--settings')
+        const pageStyle = getComputedStyle(pageEl)
+        const pageBox = pageEl.getBoundingClientRect()
         const appearance = document
           .getElementById('appearance-panel')
           .getBoundingClientRect()
@@ -464,7 +480,13 @@ async function main() {
         const actions = document
           .querySelector('.settings-actions')
           .getBoundingClientRect()
+        const layoutBox = document
+          .querySelector('.settings-layout')
+          .getBoundingClientRect()
         return {
+          settingsLayoutBottom: layoutBox.bottom,
+          settingsContentBottom:
+            pageBox.bottom - parseFloat(pageStyle.paddingBottom),
           dataDir: document.getElementById('settings-data-dir').textContent,
           appearanceTop: appearance.top,
           appearanceBottom: appearance.bottom,
@@ -497,9 +519,36 @@ async function main() {
           hasDatalist: Boolean(document.getElementById('settings-models')),
           keyBadge: document.getElementById('settings-key-badge').textContent,
           version: document.getElementById('settings-version').textContent,
+          appearanceHintRemoved: !document.querySelector('#appearance-panel .hint'),
+          settingsSmallTextSizes: Array.from(
+            document.querySelectorAll(
+              '.page--settings .hint, .page--settings .key-status p, .page--settings .info-list li, .page--settings .data-row code'
+            )
+          ).map((node) => getComputedStyle(node).fontSize),
+          privacyMatchesKeyStatus: (() => {
+            const keyStatus = document.querySelector(
+              '.page--settings .key-status p'
+            )
+            const privacy = document.querySelector(
+              '.page--settings .info-list li > span'
+            )
+            return Boolean(
+              keyStatus &&
+                privacy &&
+                getComputedStyle(privacy).fontSize ===
+                  getComputedStyle(keyStatus).fontSize
+            )
+          })(),
           hintsSelectable: Array.from(
-            document.querySelectorAll('#settings-form .hint')
+            document.querySelectorAll(
+              '.page--settings .key-status p, .page--settings .info-list li > span'
+            )
           ).every((node) => getComputedStyle(node).userSelect === 'text'),
+          removedSettingHints: ![
+            'deepseek-chat 响应更快',
+            '默认 https://api.deepseek.com',
+            'agents.json、settings.json'
+          ].some((text) => pageEl.textContent.includes(text)),
           textUsesDefaultCursor: Array.from(
             document.querySelectorAll(
               '.page-head h1, .page-desc, .page--settings .hint, .key-status p, .info-list li > span'
@@ -543,7 +592,39 @@ async function main() {
         Math.abs(initial.settingsPanelBottom - initial.dataPanelBottom) <= 1,
         '设置页左右两列的卡片底部应对齐'
       )
+      assert.ok(
+        Math.abs(
+          initial.settingsLayoutBottom - initial.settingsContentBottom
+        ) <= 1,
+        '设置页底部应与页面内容底边对齐'
+      )
+      assert.ok(
+        Math.abs(initial.settingsPanelBottom - initial.settingsContentBottom) <=
+          1,
+        '设置页 API 卡片底部应与页面内容底边对齐'
+      )
+      assert.equal(
+        initial.removedSettingHints,
+        true,
+        '设置页不应再显示模型速度、默认地址或本机数据文件说明'
+      )
       assert.ok(initial.version)
+      assert.equal(
+        initial.appearanceHintRemoved,
+        true,
+        '外观卡片不应再显示默认深色提示'
+      )
+      assert.ok(initial.settingsSmallTextSizes.length > 0)
+      assert.equal(
+        initial.settingsSmallTextSizes.every((size) => size === '12px'),
+        true,
+        '设置页说明小字应统一为 12px'
+      )
+      assert.equal(
+        initial.privacyMatchesKeyStatus,
+        true,
+        '「数据去哪了」列表字号应与 Key 状态说明一致'
+      )
       assert.equal(
         initial.hintsSelectable,
         true,
@@ -619,8 +700,10 @@ async function main() {
         0,
         '设置保存已有结果弹窗，不应再叠加底部提示'
       )
-      await page.waitForFunction(() =>
-        document.getElementById('api-pill-text').textContent.includes('已就绪')
+      await page.waitForFunction(
+        () =>
+          document.getElementById('settings-key-badge').textContent ===
+          'Key 已保存'
       )
       const settingsFile = readJson(path.join(dataDir, 'settings.json'))
       assert.equal(settingsFile.baseUrl, baseUrl)
@@ -2527,8 +2610,9 @@ async function main() {
           notice.message.includes('API Key 已清除')
         )
       )
-      await page.waitForFunction(() =>
-        document.getElementById('api-pill-text').textContent.includes('等待配置 API Key')
+      await page.waitForFunction(
+        () =>
+          document.getElementById('settings-key-badge').textContent === '待配置'
       )
       assert.equal(await page.textContent('#settings-key-badge'), '待配置')
       await page.click('[data-nav="chat"]')

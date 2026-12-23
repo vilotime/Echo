@@ -73,21 +73,6 @@
       if (active) button.setAttribute('aria-current', 'page')
       else button.removeAttribute('aria-current')
     })
-
-    const pill = document.getElementById('api-pill')
-    const pillText = document.getElementById('api-pill-text')
-    if (!pill || !pillText) return
-
-    if (!state.settings) {
-      pill.classList.remove('is-ready')
-      pillText.textContent = '正在检查 API…'
-    } else if (state.settings.hasApiKey) {
-      pill.classList.add('is-ready')
-      pillText.textContent = 'DeepSeek API 已就绪'
-    } else {
-      pill.classList.remove('is-ready')
-      pillText.textContent = '等待配置 API Key'
-    }
   }
 
   function showLoading(show) {
@@ -255,11 +240,6 @@
         if (page) navigateTo(page)
       })
     })
-
-    const pill = document.getElementById('api-pill')
-    if (pill) {
-      pill.addEventListener('click', () => navigateTo('settings'))
-    }
   }
 
   window.addEventListener('unhandledrejection', (event) => {

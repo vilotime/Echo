@@ -52,7 +52,6 @@
       '      <div class="appearance-copy">' +
       '        <p class="eyebrow">APPEARANCE</p>' +
       '        <h2 id="appearance-title">外观</h2>' +
-      '        <p class="hint">默认深色，选择后立即生效。</p>' +
       '      </div>' +
       '      <div class="theme-options" role="radiogroup" aria-label="外观模式">' +
       THEME_OPTIONS.map(
@@ -93,7 +92,7 @@
       '      <label class="field">' +
       '        <span class="field-label">模型</span>' +
       '        <span class="select-wrap">' +
-      '          <select id="settings-model" aria-describedby="settings-model-hint">' +
+      '          <select id="settings-model">' +
       '            <option value="deepseek-chat">deepseek-chat</option>' +
       '            <option value="deepseek-reasoner">deepseek-reasoner</option>' +
       '          </select>' +
@@ -102,13 +101,11 @@
       '          </span>' +
       '        </span>' +
       '        <span class="field-error" id="settings-model-error" hidden></span>' +
-      '        <span class="hint" id="settings-model-hint">deepseek-chat 响应更快，更适合角色对话；reasoner 更慢，也更费 token。</span>' +
       '      </label>' +
       '      <label class="field">' +
       '        <span class="field-label">API 地址</span>' +
       '        <input id="settings-base-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com">' +
       '        <span class="field-error" id="settings-base-url-error" hidden></span>' +
-      '        <span class="hint">默认 https://api.deepseek.com。使用兼容代理时，可以填写带 /v1 的地址。</span>' +
       '      </label>' +
       '    </div>' +
       '    <div class="settings-actions">' +
@@ -159,7 +156,6 @@
       '      <button class="btn btn-ghost btn-small" type="button" id="settings-open-dir">' +
       Echo.icon('folder', 15) +
       '打开数据目录</button>' +
-      '      <p class="hint">agents.json、settings.json、secrets.json、inspiration.json，以及 history/index.json 和 history/threads/ 都在这里。删除前请先退出应用并备份。</p>' +
       '    </section>' +
       '  </div>' +
       '</div>'
