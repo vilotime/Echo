@@ -1,6 +1,6 @@
 {
   "name": "echo-agents",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Echo智能体：用 DeepSeek API 创造拥有你语言风格的智能体，支持单人对话与双人剧场。",
   "author": "viltime",

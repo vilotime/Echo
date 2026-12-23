@@ -1228,6 +1228,7 @@ async function main() {
         false,
         '智能体卡片不应再显示语料字数'
       )
+      await page.screenshot({ path: path.join(shotsDir, '02b-agent-library.png') })
 
       const agents = readJson(path.join(dataDir, 'agents.json'))
       assert.equal(agents.length, 2)
@@ -2244,7 +2245,10 @@ async function main() {
       await page.waitForFunction(() => document.querySelectorAll('.duet-line').length >= 2)
       const secondTurnAt = Date.now()
       assert.ok(secondTurnAt - duetFirstTurnAt >= 800, '第二句应在发言间隔后出现')
-      await page.waitForFunction(() => document.querySelectorAll('.duet-line').length >= 3)
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('.duet-line:not(.is-draft)').length >= 3
+      )
 
       const duetBubbleLayout = await page.evaluate(() =>
         Array.from(document.querySelectorAll('.duet-line')).map((line) => {
