@@ -6,19 +6,19 @@
   const media = window.matchMedia('(prefers-color-scheme: dark)')
 
   function normalize(value) {
-    return VALID.has(value) ? value : 'system'
+    return VALID.has(value) ? value : 'dark'
   }
 
   function readStored() {
     try {
       return normalize(window.localStorage.getItem(STORAGE_KEY))
     } catch {
-      return 'system'
+      return 'dark'
     }
   }
 
   let preference = readStored()
-  let resolved = 'light'
+  let resolved = 'dark'
 
   function resolve() {
     if (preference === 'light' || preference === 'dark') return preference
@@ -56,7 +56,7 @@
     media.addListener(sync)
   }
 
-  // 在样式表加载前写入 data-theme，避免深色系统启动时闪一下浅色页面。
+  // 在样式表加载前写入 data-theme，避免启动时先闪一下浅色页面。
   applyBase()
 
   window.EchoTheme = {

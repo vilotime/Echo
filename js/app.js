@@ -14,6 +14,7 @@
     agents: [],
     settings: null,
     inspiration: null,
+    duet: null,
     page: 'chat',
     view: null,
     pendingCreateAgent: false
@@ -34,6 +35,12 @@
       },
       setInspiration(inspiration) {
         state.inspiration = inspiration
+      },
+      get duet() {
+        return state.duet
+      },
+      setDuet(duet) {
+        state.duet = duet
       },
       setAgents(agents) {
         state.agents = Array.isArray(agents) ? agents : []

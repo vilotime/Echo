@@ -37,9 +37,10 @@ const DUET_FINISH_REASONS = new Set([
   'interrupted'
 ])
 const THEME_VALUES = new Set(['system', 'light', 'dark'])
+const DEFAULT_THEME = 'dark'
 
 function normalizeTheme(value) {
-  return THEME_VALUES.has(value) ? value : 'system'
+  return THEME_VALUES.has(value) ? value : DEFAULT_THEME
 }
 
 /* ------------------------------------------------------------------ */
@@ -1287,7 +1288,12 @@ async function importAgentText(text) {
 
 function normalizeStoredSettings(value) {
   if (!isRecord(value)) {
-    return { baseUrl: DEFAULT_BASE_URL, model: DEFAULT_MODEL, theme: 'system' }
+    return {
+      baseUrl: DEFAULT_BASE_URL,
+      model: DEFAULT_MODEL,
+      theme: DEFAULT_THEME,
+      themeExplicit: false
+    }
   }
 
   let baseUrl = DEFAULT_BASE_URL
@@ -1302,7 +1308,12 @@ function normalizeStoredSettings(value) {
   } catch {
     model = DEFAULT_MODEL
   }
-  return { baseUrl, model, theme: normalizeTheme(value.theme) }
+  const themeExplicit = value.themeExplicit === true
+  const storedTheme = normalizeTheme(value.theme)
+  // 旧版本会把默认值 system 一并写入；没有显式选择标记时迁移到新的默认外观。
+  const theme =
+    storedTheme === 'system' && !themeExplicit ? DEFAULT_THEME : storedTheme
+  return { baseUrl, model, theme, themeExplicit }
 }
 
 async function readStoredSettings() {
@@ -1410,7 +1421,11 @@ async function saveSettings(input) {
       theme:
         input.theme !== undefined
           ? normalizeTheme(input.theme)
-          : existing.theme
+          : existing.theme,
+      themeExplicit:
+        input.theme !== undefined
+          ? true
+          : Boolean(existing.themeExplicit)
     }
     const secrets = await readSecrets()
     let secretsChanged = false
@@ -1441,6 +1456,7 @@ async function saveTheme(theme) {
   return serialize(async () => {
     const stored = await readStoredSettings()
     stored.theme = theme
+    stored.themeExplicit = true
     await writeJsonFile(settingsPath(), stored)
     return theme
   })

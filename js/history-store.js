@@ -175,6 +175,27 @@
     return list()
   }
 
+  /**
+   * 按创建顺序返回某类历史记录的 1 起始编号；传入的 id 不在缓存中时返回下一个编号。
+   * 用于导出文件的短标题（创作灵感 1、双人剧场 2 等）。
+   */
+  function sequenceNumber(kind, id) {
+    const entries = threads
+      .filter((thread) => thread.kind === kind)
+      .map((thread, index) => ({ thread, index }))
+      .sort((left, right) => {
+        const leftTime = Date.parse(left.thread.createdAt)
+        const rightTime = Date.parse(right.thread.createdAt)
+        const leftValue = Number.isFinite(leftTime) ? leftTime : 0
+        const rightValue = Number.isFinite(rightTime) ? rightTime : 0
+        return leftValue - rightValue || left.index - right.index
+      })
+    const found = id
+      ? entries.findIndex((entry) => entry.thread.id === id)
+      : -1
+    return found >= 0 ? found + 1 : entries.length + 1
+  }
+
   Echo.historyStore = {
     init,
     list,
@@ -186,6 +207,7 @@
     autoTitleThread,
     removeThread,
     refresh,
-    whenIdle
+    whenIdle,
+    sequenceNumber
   }
 })()

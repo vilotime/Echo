@@ -1657,7 +1657,7 @@ dialog.notice-dialog::backdrop {
 .chat-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: 198px 226px minmax(0, 1fr);
+  grid-template-columns: 212px 212px minmax(0, 1fr);
   gap: 0;
   min-height: 0;
   overflow: hidden;
@@ -2453,6 +2453,16 @@ dialog.notice-dialog::backdrop {
   opacity: 0.4;
 }
 
+.duet-topic-field {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.duet-topic-field > textarea {
+  flex: 1 1 auto;
+  min-height: 72px;
+}
+
 .timing-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2637,24 +2647,6 @@ dialog.notice-dialog::backdrop {
   color: var(--clock-caption);
   font-size: 10.5px;
   white-space: nowrap;
-}
-
-.duet-summary {
-  flex: 0 0 auto;
-  margin: 14px 22px 0;
-  padding: 9px 13px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.65;
-}
-
-.duet-summary--error {
-  border-color: #f0c9c1;
-  background: var(--danger-soft);
-  color: #8d3527;
 }
 
 .duet-transcript {
@@ -3140,7 +3132,7 @@ dialog.notice-dialog::backdrop {
 .inspiration-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: 344px minmax(0, 1fr);
+  grid-template-columns: 308px minmax(0, 1fr);
   gap: 0;
   min-height: 0;
   overflow: hidden;
@@ -3520,15 +3512,6 @@ dialog.notice-dialog::backdrop {
   letter-spacing: 0.14em;
 }
 
-.story-label::before {
-  content: '';
-  display: inline-block;
-  width: 14px;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.65;
-}
-
 .story-prose {
   margin: 0;
   color: var(--text);
@@ -3546,6 +3529,19 @@ dialog.notice-dialog::backdrop {
   gap: 18px;
 }
 
+.story-round {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.story-round__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -4px;
+}
+
 .story-dialogue {
   flex: 0 0 auto;
   max-width: 90%;
@@ -3557,7 +3553,7 @@ dialog.notice-dialog::backdrop {
 
 @media (max-width: 1180px) {
   .inspiration-layout {
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: 277px minmax(0, 1fr);
   }
 }
 
@@ -3645,7 +3641,7 @@ dialog.notice-dialog::backdrop {
   }
 
   .chat-layout {
-    grid-template-columns: 180px 204px minmax(0, 1fr);
+    grid-template-columns: 192px 192px minmax(0, 1fr);
     gap: 12px;
   }
 
@@ -3901,8 +3897,7 @@ dialog.notice-dialog::backdrop {
     color: var(--muted);
   }
 
-  .settings-feedback--error,
-  .duet-summary--error {
+  .settings-feedback--error {
     border-color: #5e332c;
     color: #f3b6a9;
   }

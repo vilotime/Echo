@@ -25,6 +25,7 @@ const CHANNELS = {
   inspirationGet: 'echo:inspiration:get',
   inspirationSave: 'echo:inspiration:save',
   inspirationExportMarkdown: 'echo:inspiration:export-markdown',
+  duetExportMarkdown: 'echo:duet:export-markdown',
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
@@ -124,6 +125,10 @@ const api = {
     save: (input) => ipcRenderer.invoke(CHANNELS.settingsSave, input),
     theme: (theme) => ipcRenderer.invoke(CHANNELS.settingsTheme, theme),
     test: (input) => ipcRenderer.invoke(CHANNELS.settingsTest, input)
+  },
+  duet: {
+    exportMarkdown: (input) =>
+      ipcRenderer.invoke(CHANNELS.duetExportMarkdown, input)
   },
   inspiration: {
     get: () => ipcRenderer.invoke(CHANNELS.inspirationGet),

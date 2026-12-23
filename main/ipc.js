@@ -1,4 +1,4 @@
-'use strict'
+﻿'use strict'
 
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron')
 const fs = require('node:fs/promises')
@@ -36,6 +36,7 @@ const CHANNELS = {
   inspirationGet: 'echo:inspiration:get',
   inspirationSave: 'echo:inspiration:save',
   inspirationExportMarkdown: 'echo:inspiration:export-markdown',
+  duetExportMarkdown: 'echo:duet:export-markdown',
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
@@ -113,15 +114,15 @@ async function handleExport(event, id) {
   }
 }
 
-async function handleInspirationMarkdownExport(event, input) {
+async function handleMarkdownExport(event, input) {
   try {
     if (!isRecord(input) || typeof input.markdown !== 'string') {
-      throw new Error('缺少要导出的故事内容。')
+      throw new Error('缺少要导出的内容。')
     }
     const markdown = input.markdown
-    if (!markdown.trim()) throw new Error('没有可导出的故事内容。')
+    if (!markdown.trim()) throw new Error('没有可导出的内容。')
     if (markdown.length > 2_000_000) {
-      throw new Error('故事内容过长，无法导出。')
+      throw new Error('要导出的内容过长，无法导出。')
     }
     const title =
       typeof input.title === 'string' && input.title.trim()
@@ -517,8 +518,9 @@ function registerIpcHandlers() {
   )
   ipcMain.handle(
     CHANNELS.inspirationExportMarkdown,
-    handleInspirationMarkdownExport
+    handleMarkdownExport
   )
+  ipcMain.handle(CHANNELS.duetExportMarkdown, handleMarkdownExport)
 
   ipcMain.handle(CHANNELS.aiStart, handleAiStart)
   ipcMain.handle(CHANNELS.aiAbort, handleAiAbort)

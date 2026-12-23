@@ -414,14 +414,47 @@ async function main() {
         /点击打开窗口多选/
       )
       assert.equal(await page.locator('#inspiration-reset').count(), 0)
+      assert.equal(await page.locator('#inspiration-new-story').count(), 1)
       assert.equal(await page.locator('#inspiration-history-open').count(), 1)
       assert.equal(await page.locator('#inspiration-export').count(), 1)
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Array.from(
+            document.querySelectorAll('.page--inspiration .page-actions > button')
+          ).map((button) => button.id)
+        ),
+        [
+          'inspiration-new-story',
+          'inspiration-history-open',
+          'inspiration-export'
+        ]
+      )
+      assert.ok(
+        (
+          await page.evaluate(() =>
+            Array.from(
+              document.querySelectorAll('.page--inspiration .page-actions > button')
+            ).map((button) => button.className)
+          )
+        ).every((name) => name === 'btn btn-ghost btn-small'),
+        '新建故事应与历史记录、导出按钮样式一致'
+      )
+      assert.equal(
+        await page.locator('.inspiration-console .field-label em').count(),
+        0,
+        '创作灵感的必填字样应与其他界面统一为不显示'
+      )
 
       await page.click('#inspiration-generate')
       await page.waitForSelector('.inspiration-prior-modal')
       assert.equal(
         await page.textContent('.inspiration-prior-modal h2'),
         '前文概要'
+      )
+      assert.equal(
+        await page.locator('.inspiration-prior-modal .field-label em').count(),
+        0,
+        '前文概要弹窗不应显示必填字样'
       )
       assert.match(
         await page.textContent('.inspiration-prior-modal .field-label'),
@@ -498,6 +531,11 @@ async function main() {
 
       await page.click('#inspiration-cast-trigger')
       await page.waitForSelector('.inspiration-cast-modal')
+      assert.equal(
+        await page.locator('.inspiration-cast-modal .field-label em').count(),
+        0,
+        '登场角色弹窗不应显示必填字样'
+      )
       assert.equal(
         await page
           .locator('.inspiration-cast-modal .story-cast:focus-within')
@@ -624,12 +662,24 @@ async function main() {
           sceneLabel: scene
             ? scene.querySelector('.story-label').textContent.trim()
             : '',
+          sceneLabelBefore: scene
+            ? getComputedStyle(
+                scene.querySelector('.story-label'),
+                '::before'
+              ).content
+            : '',
           sceneText: scene
             ? scene.querySelector('.story-prose').textContent
             : '',
           sceneHasBubble: Boolean(scene && scene.querySelector('.bubble')),
           narrationLabel: narration
             ? narration.querySelector('.story-label').textContent.trim()
+            : '',
+          narrationLabelBefore: narration
+            ? getComputedStyle(
+                narration.querySelector('.story-label'),
+                '::before'
+              ).content
             : '',
           narrationText: narration
             ? narration.querySelector('.story-prose').textContent
@@ -645,8 +695,10 @@ async function main() {
         'dialogue',
         'narration'
       ])
-      assert.equal(rendered.sceneLabel, '场景')
+      assert.equal(rendered.sceneLabel, '旁白')
       assert.equal(rendered.narrationLabel, '旁白')
+      assert.equal(rendered.sceneLabelBefore, 'none', '旁白标签前不应再显示横线')
+      assert.equal(rendered.narrationLabelBefore, 'none', '旁白标签前不应再显示横线')
       assert.equal(rendered.sceneHasBubble, false)
       assert.equal(rendered.narrationHasBubble, false)
       assert.match(rendered.sceneText, /雨夜的旧书店/)
@@ -918,9 +970,15 @@ async function main() {
       assert.ok(historyUi.meta.includes('当前故事'))
       assert.ok(historyUi.meta.includes(firstAgent.name))
       assert.ok(historyUi.meta.includes(secondAgent.name))
+      assert.equal(
+        await page.locator('.history-modal [data-history-new]').count(),
+        0,
+        '历史记录弹窗不应再包含新建故事按钮'
+      )
 
-      await page.click('.history-modal [data-history-new]')
+      await page.click('.history-modal .modal-foot [data-history-close]')
       await page.waitForSelector('.history-modal', { state: 'detached' })
+      await page.click('#inspiration-new-story')
       await page.waitForFunction(() => {
         const preview = document.getElementById('inspiration-prior-preview')
         const outlinePreview = document.getElementById(
@@ -937,12 +995,60 @@ async function main() {
             blocks.length === 0
         )
       })
+      await page.waitForFunction(() => {
+        const button = document.getElementById('inspiration-new-story')
+        return Boolean(button && !button.disabled)
+      })
       assert.ok(
         historyIndex().threads.some(
           (thread) => thread.kind === 'inspiration'
         ),
         '新建故事后历史记录应保留'
       )
+
+      await page.click('#inspiration-prior-trigger')
+      await page.waitForSelector('.inspiration-prior-modal')
+      await page.fill(
+        '#inspiration-prior-modal-input',
+        '未开始的新故事前文'
+      )
+      await page.click(
+        '.inspiration-prior-modal .modal-foot [data-prior-close]'
+      )
+      await page.waitForSelector('.inspiration-prior-modal', {
+        state: 'detached'
+      })
+      assert.match(
+        await page.textContent('#inspiration-prior-preview'),
+        /未开始的新故事前文/
+      )
+      const diskAfterNewStory = await page.evaluate(() =>
+        window.echo.inspiration.get()
+      )
+      assert.equal(diskAfterNewStory.historyId, saved.historyId)
+      assert.equal(
+        diskAfterNewStory.priorText,
+        priorText,
+        '未开始的新故事不应覆盖上一次保存的工作区'
+      )
+      assert.equal(diskAfterNewStory.segments.length, 4)
+
+      await page.reload()
+      await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
+      await page.click('[data-nav="inspiration"]')
+      await page.waitForSelector('.page--inspiration')
+      await page.waitForSelector('#inspiration-prior-trigger')
+      await page.waitForFunction(() => {
+        const preview = document.getElementById('inspiration-prior-preview')
+        const blocks = document.querySelectorAll(
+          '#inspiration-story-generated [data-story-type]'
+        )
+        return Boolean(
+          preview &&
+            preview.textContent.includes('雨下了一夜') &&
+            blocks.length === 4
+        )
+      })
 
       await page.click('#inspiration-history-open')
       await page.waitForSelector('.history-modal')
@@ -1015,6 +1121,186 @@ async function main() {
       assert.equal(continuedThreads[0].id, saved.historyId)
       assert.ok(continuedThreads[0].messageCount > 4)
 
+      await page.waitForFunction(() => {
+        const rounds = document.querySelectorAll(
+          '#inspiration-story-generated [data-story-round]'
+        )
+        const buttons = Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-regenerate]'
+          )
+        )
+        return Boolean(
+          rounds.length === 2 &&
+            buttons.length === 2 &&
+            buttons.every(
+              (button) =>
+                !button.disabled &&
+                !button.hidden &&
+                button.textContent.trim() === '重新生成续写'
+            )
+        )
+      })
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          })
+      )
+      const scrollAfterGeneration = await page.evaluate(() => {
+        const area = document.getElementById('inspiration-story-scroll')
+        return {
+          top: area.scrollTop,
+          clientHeight: area.clientHeight,
+          scrollHeight: area.scrollHeight
+        }
+      })
+      if (
+        scrollAfterGeneration.scrollHeight >
+        scrollAfterGeneration.clientHeight + 2
+      ) {
+        assert.ok(
+          scrollAfterGeneration.scrollHeight -
+            scrollAfterGeneration.top -
+            scrollAfterGeneration.clientHeight <=
+            2,
+          '续写结束后滚动条应停在最底部'
+        )
+      }
+      const beforeRegenerate = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
+        ).map((round) =>
+          Array.from(round.querySelectorAll('[data-story-type]')).map((node) =>
+            node.getAttribute('data-story-id')
+          )
+        )
+      )
+      assert.equal(beforeRegenerate.length, 2)
+      await page
+        .locator('#inspiration-story-generated [data-story-regenerate]')
+        .first()
+        .click()
+      await page.waitForSelector('#inspiration-stop:not([hidden])')
+      assert.equal(
+        await page.evaluate(() =>
+          Array.from(
+            document.querySelectorAll(
+              '#inspiration-story-generated [data-story-regenerate]'
+            )
+          ).every((button) => button.hidden)
+        ),
+        true,
+        '重新生成进行中时按钮应隐藏'
+      )
+      const busySegmentIds = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          )
+        ).map((node) => node.getAttribute('data-story-id'))
+      )
+      assert.ok(
+        busySegmentIds.every((id) => !beforeRegenerate[0].includes(id)),
+        '点击重新生成后原幕内容应立即清空'
+      )
+      assert.ok(
+        beforeRegenerate[1].every((id) => busySegmentIds.includes(id)),
+        '重新生成不应清空后面的幕'
+      )
+      await page.waitForFunction(
+        () => {
+          const generate = document.getElementById('inspiration-generate')
+          const stop = document.getElementById('inspiration-stop')
+          const status = document.getElementById('inspiration-status')
+          const rounds = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
+          return Boolean(
+            generate &&
+              !generate.hidden &&
+              !generate.disabled &&
+              stop &&
+              stop.hidden &&
+              status &&
+              status.textContent === '这一幕写完了' &&
+              rounds.length === 2
+          )
+        },
+        null,
+        { timeout: 30000 }
+      )
+      assert.equal(
+        await page.evaluate(() => {
+          const buttons = Array.from(
+            document.querySelectorAll(
+              '#inspiration-story-generated [data-story-regenerate]'
+            )
+          )
+          return (
+            buttons.length === 2 &&
+            buttons.every(
+              (button) =>
+                !button.disabled &&
+                !button.hidden &&
+                button.textContent.trim() === '重新生成续写'
+            )
+          )
+        }),
+        true,
+        '重新生成结束后按钮应重新显示'
+      )
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          })
+      )
+      const scrollAfterRegenerate = await page.evaluate(() => {
+        const area = document.getElementById('inspiration-story-scroll')
+        return {
+          top: area.scrollTop,
+          clientHeight: area.clientHeight,
+          scrollHeight: area.scrollHeight
+        }
+      })
+      if (
+        scrollAfterRegenerate.scrollHeight >
+        scrollAfterRegenerate.clientHeight + 2
+      ) {
+        assert.ok(
+          scrollAfterRegenerate.scrollHeight -
+            scrollAfterRegenerate.top -
+            scrollAfterRegenerate.clientHeight <=
+            2,
+          '重新生成结束后滚动条应停在最底部'
+        )
+      }
+      const afterRegenerate = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
+        ).map((round) =>
+          Array.from(round.querySelectorAll('[data-story-type]')).map((node) =>
+            node.getAttribute('data-story-id')
+          )
+        )
+      )
+      assert.equal(afterRegenerate.length, 2)
+      assert.notDeepEqual(
+        afterRegenerate[0],
+        beforeRegenerate[0],
+        '目标幕应被重新生成的续写替换'
+      )
+      assert.deepEqual(
+        afterRegenerate[1],
+        beforeRegenerate[1],
+        '重新生成不应删除后面的幕'
+      )
+
       const markdownPath = path.join(runRoot, 'inspiration-story.md')
       await app.evaluate(({ dialog }, filePath) => {
         dialog.showSaveDialog = async () => ({ canceled: false, filePath })
@@ -1025,7 +1311,9 @@ async function main() {
         '创作灵感 Markdown 导出'
       )
       const markdown = fs.readFileSync(markdownPath, 'utf8')
-      assert.match(markdown, /^# /)
+      const titleMatch = markdown.match(/^# 创作灵感(\d+)$/m)
+      assert.ok(titleMatch, '导出标题应为「创作灵感编号」')
+      assert.ok(Number(titleMatch[1]) >= 1)
       assert.match(markdown, /## 前文概要/)
       assert.ok(markdown.includes(priorText))
       assert.match(markdown, /## 小说提纲/)
@@ -1034,7 +1322,13 @@ async function main() {
       assert.ok(markdown.includes('雨夜的旧书店'))
       assert.ok(markdown.includes(firstAgent.name))
       assert.ok(markdown.includes(secondAgent.name))
-      assert.match(markdown, /^\*\*.+\*\*：/m)
+      assert.equal(
+        /^\*\*[^\n]+\*\*：/m.test(markdown),
+        false,
+        'Markdown 中的角色名不应加粗'
+      )
+      assert.ok(markdown.includes(firstAgent.name + '：'))
+      assert.ok(markdown.includes(secondAgent.name + '：'))
       assert.ok(markdown.includes('那封信在灯下'))
 
       const inspirationThreadsBeforeDelete = historyIndex().threads.filter(
@@ -1219,6 +1513,9 @@ async function main() {
       )
       await page.click('[data-nav="duet"]')
       await page.waitForSelector('#duet-start')
+      const duetConsoleWidth = await page
+        .locator('.duet-console')
+        .evaluate((node) => node.getBoundingClientRect().width)
       assert.equal(await page.isDisabled('#duet-start'), true)
       const alertText = await page.textContent('#duet-console-alert')
       assert.match(alertText, /还没有配置 DeepSeek API Key/)
@@ -1230,6 +1527,13 @@ async function main() {
       await page.click('[data-nav="inspiration"]')
       await page.waitForSelector('.page--inspiration')
       await page.waitForSelector('#inspiration-prior-trigger')
+      const inspirationConsoleWidth = await page
+        .locator('.inspiration-console')
+        .evaluate((node) => node.getBoundingClientRect().width)
+      assert.ok(
+        Math.abs(inspirationConsoleWidth - duetConsoleWidth) <= 1,
+        '创作灵感左侧故事起点的宽度应与双人剧场导演台一致'
+      )
       assert.equal(await page.isDisabled('#inspiration-generate'), true)
       assert.match(
         await page.textContent('#inspiration-console-alert'),

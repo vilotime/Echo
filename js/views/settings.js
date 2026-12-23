@@ -52,15 +52,15 @@
       '      <div class="appearance-copy">' +
       '        <p class="eyebrow">APPEARANCE</p>' +
       '        <h2 id="appearance-title">外观</h2>' +
-      '        <p class="hint">默认跟随系统，选择后立即生效。</p>' +
+      '        <p class="hint">默认深色，选择后立即生效。</p>' +
       '      </div>' +
       '      <div class="theme-options" role="radiogroup" aria-label="外观模式">' +
       THEME_OPTIONS.map(
         (option) =>
           '<button class="theme-option' +
-          (option.value === (current.theme || 'system') ? ' is-active' : '') +
+          (option.value === (current.theme || 'dark') ? ' is-active' : '') +
           '" type="button" role="radio" aria-checked="' +
-          (option.value === (current.theme || 'system')) +
+          (option.value === (current.theme || 'dark')) +
           '" data-theme-option="' +
           option.value +
           '">' +
@@ -209,7 +209,7 @@
     }
 
     function renderThemeOptions() {
-      const activeTheme = current.theme || 'system'
+      const activeTheme = current.theme || 'dark'
       refs.themeOptions.forEach((button) => {
         const active =
           button.getAttribute('data-theme-option') === activeTheme
@@ -222,7 +222,7 @@
     async function chooseTheme(theme) {
       if (
         themeBusy ||
-        theme === (current.theme || 'system') ||
+        theme === (current.theme || 'dark') ||
         !THEME_OPTIONS.some((option) => option.value === theme)
       ) {
         return

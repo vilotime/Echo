@@ -161,6 +161,7 @@ async function main() {
         hasEcho: Boolean(window.echo),
         echoKeys: Object.keys(window.echo || {}),
         agentApi: Object.keys((window.echo && window.echo.agents) || {}),
+        duetApi: Object.keys((window.echo && window.echo.duet) || {}),
         inspirationApi: Object.keys(
           (window.echo && window.echo.inspiration) || {}
         ),
@@ -222,11 +223,13 @@ async function main() {
         'agents',
         'ai',
         'app',
+        'duet',
         'history',
         'inspiration',
         'settings'
       ])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
+      assert.deepEqual(info.duetApi, ['exportMarkdown'])
       assert.deepEqual(info.inspirationApi.sort(), [
         'exportMarkdown',
         'get',
@@ -246,13 +249,13 @@ async function main() {
       assert.equal(info.navCount, 5)
       assert.match(info.apiPill, /等待配置 API Key/)
       assert.equal(info.titleAttrs, 0, '界面不应再使用原生 title 悬浮提示')
-      assert.equal(info.themePreference, 'system')
-      assert.ok(['light', 'dark'].includes(info.dataTheme))
+      assert.equal(info.themePreference, 'dark')
+      assert.equal(info.dataTheme, 'dark')
       assert.match(info.csp, /default-src 'self'/)
       assert.equal(
         await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
-        'system',
-        '默认外观应跟随系统'
+        'dark',
+        '用户未设置外观时应默认使用深色模式'
       )
       // 确认框必须是应用内 UI，不再是 Windows 原生提示框。
       await page.evaluate(() => {
@@ -622,7 +625,8 @@ async function main() {
       const settingsFile = readJson(path.join(dataDir, 'settings.json'))
       assert.equal(settingsFile.baseUrl, baseUrl)
       assert.equal(settingsFile.model, 'deepseek-chat')
-      assert.equal(settingsFile.theme, 'system')
+      assert.equal(settingsFile.theme, 'dark')
+      assert.equal(settingsFile.themeExplicit, false)
       const secretsText = await fsp.readFile(path.join(dataDir, 'secrets.json'), 'utf8')
       assert.equal(secretsText.includes(TEST_KEY), false, 'API Key 不应以明文写入 secrets.json')
       const badge = await page.textContent('#settings-key-badge')
@@ -774,9 +778,9 @@ async function main() {
         dataTheme: document.documentElement.dataset.theme
       }))
       assert.deepEqual(appearance.labels, ['跟随系统', '浅色', '深色'])
-      assert.equal(appearance.active, 'system')
-      assert.equal(appearance.preference, 'system')
-      assert.ok(['light', 'dark'].includes(appearance.dataTheme))
+      assert.equal(appearance.active, 'dark')
+      assert.equal(appearance.preference, 'dark')
+      assert.equal(appearance.dataTheme, 'dark')
 
       await page.click('[data-theme-option="dark"]')
       await page.waitForFunction(
@@ -953,6 +957,22 @@ async function main() {
       await page.click('[data-nav="agents"]')
       await page.waitForSelector('#agent-grid')
       assert.match(await page.textContent('#agent-grid'), /还差一个「你」/)
+      const agentsHeader = await page.evaluate(() => {
+        const buttons = Array.from(
+          document.querySelectorAll('.page--agents .page-actions > button')
+        )
+        return {
+          ids: buttons.map((button) => button.id),
+          classes: buttons.map((button) => button.className)
+        }
+      })
+      assert.deepEqual(agentsHeader.ids, ['new-agent-btn', 'import-agent-btn'])
+      assert.ok(
+        agentsHeader.classes.every(
+          (name) => name === 'btn btn-ghost btn-small'
+        ),
+        '新建智能体和导入 JSON 按钮应与其它页面页头按钮样式一致'
+      )
 
       async function createAgent(name, personality) {
         await page.click('#new-agent-btn')
@@ -1175,6 +1195,8 @@ async function main() {
         const topics = document.querySelector('.topic-rail').getBoundingClientRect()
         const chat = document.querySelector('.chat-panel').getBoundingClientRect()
         return {
+          agentWidth: agent.width,
+          topicWidth: topics.width,
           agentRight: agent.right,
           topicLeft: topics.left,
           topicRight: topics.right,
@@ -1186,6 +1208,10 @@ async function main() {
           columnGap: getComputedStyle(document.querySelector('.chat-layout')).columnGap
         }
       })
+      assert.ok(
+        Math.abs(chatColumns.agentWidth - chatColumns.topicWidth) <= 1,
+        '对话对象与话题两栏宽度应一致'
+      )
       assert.ok(
         chatColumns.topicLeft >= chatColumns.agentRight - 1,
         '智能体列应在话题列左侧'
@@ -1799,6 +1825,31 @@ async function main() {
     await step('双人剧场：开始对谈、交替发言与提前结束', async () => {
       await page.click('[data-nav="duet"]')
       await page.waitForSelector('#duet-a')
+      const duetHeader = await page.evaluate(() => {
+        const buttons = Array.from(
+          document.querySelectorAll('.page--duet .page-actions > button')
+        )
+        return {
+          ids: buttons.map((button) => button.id),
+          classes: buttons.map((button) => button.className),
+          exportDisabled: document.getElementById('duet-export').disabled,
+          newDisabled: document.getElementById('duet-new').disabled
+        }
+      })
+      assert.deepEqual(duetHeader.ids, [
+        'duet-new',
+        'duet-history-open',
+        'duet-export'
+      ])
+      assert.ok(
+        duetHeader.classes.every(
+          (name) => name === 'btn btn-ghost btn-small'
+        ),
+        '新建剧场应与历史记录、导出按钮样式一致'
+      )
+      assert.equal(duetHeader.newDisabled, false)
+      assert.equal(duetHeader.exportDisabled, true)
+
       const duetSelectUi = await page.evaluate(() =>
         ['duet-a', 'duet-b'].map((id) => {
           const element = document.getElementById(id)
@@ -1875,14 +1926,26 @@ async function main() {
 
       const duetShell = await page.evaluate(() => {
         const layout = document.querySelector('.duet-layout')
-        const consoleBox = document.querySelector('.duet-console').getBoundingClientRect()
+        const consoleEl = document.querySelector('.duet-console')
+        const consoleBox = consoleEl.getBoundingClientRect()
         const theaterBox = document.querySelector('.theater').getBoundingClientRect()
+        const actionsBox = consoleEl
+          .querySelector('.console-actions')
+          .getBoundingClientRect()
+        const topicBox = document
+          .getElementById('duet-topic')
+          .getBoundingClientRect()
         return {
           layoutPanel: layout.classList.contains('panel'),
           innerPanels: layout.querySelectorAll(':scope > .panel').length,
           columnGap: getComputedStyle(layout).columnGap,
           consoleRight: consoleBox.right,
           theaterLeft: theaterBox.left,
+          topicHeight: topicBox.height,
+          actionsBottomGap:
+            consoleBox.bottom -
+            parseFloat(getComputedStyle(consoleEl).paddingBottom) -
+            actionsBox.bottom,
           radii: Array.from(document.querySelectorAll('button')).map((button) =>
             getComputedStyle(button).borderRadius
           )
@@ -1892,6 +1955,14 @@ async function main() {
       assert.equal(duetShell.innerPanels, 0, '导演台和舞台不应再各自是 panel')
       assert.equal(duetShell.columnGap, '0px')
       assert.ok(duetShell.theaterLeft >= duetShell.consoleRight - 1)
+      assert.ok(
+        duetShell.topicHeight > 72,
+        '章节 / 场景输入框应拉长以占据导演台的剩余高度'
+      )
+      assert.ok(
+        Math.abs(duetShell.actionsBottomGap) <= 2,
+        '导演台底部操作按钮应正好位于面板底部'
+      )
       for (const radius of duetShell.radii) {
         assert.equal(radius, '14px', '双人剧场的按钮也应由统一变量控制圆角')
       }
@@ -2013,13 +2084,22 @@ async function main() {
       assert.match(lineTexts[0], /测试智能体A改/)
       assert.match(lineTexts[1], /测试智能体B/)
       assert.match(lineTexts[2], /测试智能体A改/)
-      assert.equal(await page.isVisible('#duet-summary'), false)
+      assert.equal(await page.locator('#duet-summary').count(), 0)
       await page.screenshot({ path: path.join(shotsDir, '05-duet-running.png') })
 
       await page.click('#duet-stop')
-      await page.waitForSelector('#duet-summary:not([hidden])')
-      const summary = await page.textContent('#duet-summary')
-      assert.match(summary, /你提前结束了这场对谈/)
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const stop = document.getElementById('duet-stop')
+        return Boolean(
+          start &&
+            !start.hidden &&
+            start.textContent.includes('再开一场') &&
+            stop &&
+            stop.hidden
+        )
+      })
+      assert.equal(await page.locator('#duet-summary').count(), 0)
       const countAfterStop = await lines.count()
       assert.ok(countAfterStop >= 3)
       assert.equal(await page.isVisible('#duet-start'), true)
@@ -2082,48 +2162,164 @@ async function main() {
         return (
           document.querySelectorAll('.duet-line').length >= 3 &&
           historyButton &&
-          historyButton.textContent.includes('返回当前舞台') &&
+          historyButton.textContent.includes('历史记录') &&
+          !historyButton.textContent.includes('返回当前舞台') &&
           start &&
-          start.disabled
+          start.disabled &&
+          start.textContent.includes('历史回放中')
         )
       })
       const historyState = await page.evaluate(() => ({
         button: document.getElementById('duet-history-open').textContent.trim(),
+        startHidden: document.getElementById('duet-start').hidden,
         startDisabled: document.getElementById('duet-start').disabled,
         startLabel: document.getElementById('duet-start').textContent.trim(),
-        summaryHidden: document.getElementById('duet-summary').hidden,
+        summaryCount: document.querySelectorAll('#duet-summary').length,
         banner: document.getElementById('duet-console-alert').textContent,
         lines: document.querySelectorAll('.duet-line').length
       }))
-      assert.match(historyState.button, /返回当前舞台/)
+      assert.match(historyState.button, /历史记录/)
+      assert.equal(historyState.button.includes('返回当前舞台'), false)
+      assert.equal(historyState.startHidden, false, '冻结的场次也应显示底部主按钮')
       assert.equal(historyState.startDisabled, true)
       assert.match(historyState.startLabel, /历史回放中/)
-      assert.equal(historyState.summaryHidden, false)
-      assert.match(historyState.banner, /正在查看历史记录/)
+      assert.equal(historyState.summaryCount, 0)
+      assert.equal(historyState.banner, '')
       assert.ok(historyState.lines >= 3)
 
-      await page.click('#duet-history-open')
-      await page.waitForFunction(
+      const duetMarkdownPath = path.join(runRoot, 'duet-history.md')
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+      }, duetMarkdownPath)
+      await page.click('#duet-export')
+      await waitFor(
         () =>
-          document
-            .getElementById('duet-history-open')
-            .textContent.includes('历史记录') &&
-          document.getElementById('duet-start').disabled === false
+          fs.existsSync(duetMarkdownPath) &&
+          fs.statSync(duetMarkdownPath).size > 0,
+        '双人剧场 Markdown 导出'
       )
+      await page.waitForFunction(() => {
+        const button = document.getElementById('duet-export')
+        return Boolean(button && !button.disabled)
+      })
+      const duetMarkdown = fs.readFileSync(duetMarkdownPath, 'utf8')
+      const duetTitleMatch = duetMarkdown.match(/^# 双人剧场(\d+)$/m)
+      assert.ok(
+        duetTitleMatch,
+        '双人剧场导出标题应为「双人剧场编号」'
+      )
+      assert.ok(Number(duetTitleMatch[1]) >= 1)
+      assert.match(duetMarkdown, /## 对谈信息/)
+      assert.match(duetMarkdown, /## 对白/)
+      assert.equal(
+        /^\*\*[^\n]+\*\*：/m.test(duetMarkdown),
+        false,
+        'Markdown 角色名不应加粗'
+      )
+      assert.ok(duetMarkdown.includes(saved.agents[0].name + '：'))
+      assert.ok(duetMarkdown.includes(saved.agents[1].name + '：'))
+    })
+
+    await step('双人剧场：新建剧场跨页面保留，不落盘', async () => {
+      await page.click('#duet-new')
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const exportButton = document.getElementById('duet-export')
+        return Boolean(
+          document.querySelectorAll('.duet-line').length === 0 &&
+            start &&
+            !start.hidden &&
+            !start.disabled &&
+            start.textContent.includes('开始对谈') &&
+            exportButton &&
+            exportButton.disabled
+        )
+      })
+      assert.ok(
+        historyIndex().threads.some(
+          (thread) => thread.kind === 'duet' && thread.messageCount >= 3
+        ),
+        '新建剧场应保留旧场次'
+      )
+      assert.equal(await page.inputValue('#duet-duration'), '1')
+      assert.equal(await page.inputValue('#duet-interval'), '1')
+      await page.fill('#duet-topic', '未开始的新话题')
+      assert.equal(await page.inputValue('#duet-topic'), '未开始的新话题')
+
+      await page.click('[data-nav="chat"]')
+      await page.waitForSelector('.page--chat')
+      await page.click('[data-nav="duet"]')
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const historyButton = document.getElementById('duet-history-open')
+        return Boolean(
+          document.querySelectorAll('.duet-line').length === 0 &&
+            start &&
+            !start.hidden &&
+            !start.disabled &&
+            start.textContent.includes('开始对谈') &&
+            historyButton &&
+            historyButton.textContent.includes('历史记录') &&
+            !historyButton.textContent.includes('返回当前舞台') &&
+            document.getElementById('duet-export').disabled &&
+            document.getElementById('duet-topic').value === '未开始的新话题'
+        )
+      })
+      const switchedTheater = await page.evaluate(() => ({
+        startHidden: document.getElementById('duet-start').hidden,
+        startDisabled: document.getElementById('duet-start').disabled,
+        startLabel: document.getElementById('duet-start').textContent.trim(),
+        duration: document.getElementById('duet-duration').value,
+        interval: document.getElementById('duet-interval').value,
+        topic: document.getElementById('duet-topic').value,
+        exportDisabled: document.getElementById('duet-export').disabled,
+        historyLabel: document.getElementById('duet-history-open').textContent.trim(),
+        banner: document.getElementById('duet-console-alert').textContent
+      }))
+      assert.equal(switchedTheater.startHidden, false)
+      assert.equal(
+        switchedTheater.startDisabled,
+        false,
+        '切换页面不应清掉未开始的新剧场'
+      )
+      assert.match(switchedTheater.startLabel, /开始对谈/)
+      assert.equal(switchedTheater.duration, '1')
+      assert.equal(switchedTheater.interval, '1')
+      assert.equal(switchedTheater.topic, '未开始的新话题')
+      assert.equal(switchedTheater.exportDisabled, true)
+      assert.match(switchedTheater.historyLabel, /历史记录/)
+      assert.equal(
+        switchedTheater.historyLabel.includes('返回当前舞台'),
+        false
+      )
+      assert.equal(switchedTheater.banner, '')
     })
 
     await step('双人剧场：到点自动结束', async () => {
       await page.click('#duet-start')
       await page.waitForSelector('#duet-stop:not([hidden])')
-      await page.waitForSelector('#duet-summary:not([hidden])', { timeout: 75000 })
-      const summary = await page.textContent('#duet-summary')
-      assert.match(summary, /时间到/)
+      await page.waitForFunction(
+        () => {
+          const start = document.getElementById('duet-start')
+          const stop = document.getElementById('duet-stop')
+          return Boolean(
+            start &&
+              !start.hidden &&
+              !start.disabled &&
+              start.textContent.includes('再开一场') &&
+              stop &&
+              stop.hidden
+          )
+        },
+        null,
+        { timeout: 75000 }
+      )
       const lineCount = await page.locator('.duet-line').count()
       assert.ok(lineCount >= 2, '到点前应已完成若干轮对白')
       assert.ok(lineCount <= 80)
       assert.equal(await page.textContent('#duet-clock-value'), '00:00')
       assert.equal(await page.isVisible('#duet-stop'), false)
-      // 结束提示出现会压缩对白区高度，滚动条仍应停在最底部。
+      assert.equal(await page.locator('#duet-summary').count(), 0)
       await page.waitForTimeout(100)
       const transcriptScroll = await page.evaluate(() => {
         const area = document.getElementById('duet-transcript')
@@ -2393,6 +2589,24 @@ async function main() {
     })
 
     await step('退出重启后数据仍在', async () => {
+      await page.click('[data-nav="duet"]')
+      await page.waitForSelector('#duet-transcript')
+      await page.click('#duet-new')
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const topic = document.getElementById('duet-topic')
+        return Boolean(
+          start &&
+            !start.hidden &&
+            start.textContent.includes('开始对谈') &&
+            topic &&
+            !topic.disabled
+        )
+      })
+      await page.fill('#duet-topic', '重启前未开始的新话题')
+      assert.equal(await page.inputValue('#duet-topic'), '重启前未开始的新话题')
+      await page.waitForTimeout(200)
+
       await app.close()
       app = await launchApp({
         ECHO_TEST_PROJECT_DIR: projectDir,
@@ -2427,6 +2641,25 @@ async function main() {
       await page.waitForFunction(() => document.querySelectorAll('.agent-card').length === 2)
       const names = await page.locator('.agent-card h3').allTextContents()
       assert.deepEqual(names, ['测试智能体A改', '测试智能体B'])
+
+      await page.click('[data-nav="duet"]')
+      await page.waitForSelector('#duet-transcript')
+      await page.waitForFunction(() => {
+        const start = document.getElementById('duet-start')
+        const historyButton = document.getElementById('duet-history-open')
+        return Boolean(
+          document.querySelectorAll('.duet-line').length >= 2 &&
+            start &&
+            !start.hidden &&
+            start.disabled &&
+            start.textContent.includes('历史回放中') &&
+            historyButton &&
+            historyButton.textContent.includes('历史记录') &&
+            !historyButton.textContent.includes('返回当前舞台') &&
+            document.getElementById('duet-topic').value ===
+              '重启前未开始的新话题'
+        )
+      })
     })
 
     await step('单人对话：打开或返回时定位到最新消息', async () => {

@@ -5,6 +5,7 @@
   Echo.views = Echo.views || {}
 
   const MAX_TURNS = 80
+  const DUET_DRAFT_KEY = 'echo.duetDraft'
 
   function pageHead(showHistory) {
     return (
@@ -16,9 +17,15 @@
       '  </div>' +
       (showHistory
         ? '<div class="page-actions">' +
+          '<button class="btn btn-ghost btn-small" type="button" id="duet-new">' +
+          Echo.icon('plus', 15) +
+          '<span>新建剧场</span></button>' +
           '<button class="btn btn-ghost btn-small" type="button" id="duet-history-open">' +
           Echo.icon('history', 15) +
           '<span>历史记录</span></button>' +
+          '<button class="btn btn-ghost btn-small" type="button" id="duet-export">' +
+          Echo.icon('export', 15) +
+          '<span>导出 Markdown</span></button>' +
           '</div>'
         : '') +
       '</header>'
@@ -60,6 +67,7 @@
       .some((thread) => thread.kind === 'duet')
 
     if (!allAgents.length && !hasDuetHistory) {
+      if (typeof ctx.setDuet === 'function') ctx.setDuet(null)
       element.classList.add('page--empty')
       element.innerHTML = pageHead(false) + emptyAgentsPage()
       const createButton = element.querySelector('#duet-empty-create')
@@ -105,7 +113,7 @@
       '        </span>' +
       '      </div>' +
       '    </div>' +
-      '    <label class="field">' +
+      '    <label class="field duet-topic-field">' +
       '      <span class="field-label">话题 / 场景（可选）</span>' +
       '      <textarea id="duet-topic" rows="2" maxlength="200" placeholder="例如：周五傍晚，一家快打烊的咖啡馆。"></textarea>' +
       '    </label>' +
@@ -133,7 +141,6 @@
       '  </aside>' +
       '  <section class="theater">' +
       '    <div class="duet-stage" id="duet-stage"></div>' +
-      '    <div class="duet-summary" id="duet-summary" hidden></div>' +
       '    <div class="duet-transcript" id="duet-transcript" tabindex="0"></div>' +
       '  </section>' +
       '</div>'
@@ -148,12 +155,46 @@
     const stopButton = element.querySelector('#duet-stop')
     const consoleAlert = element.querySelector('#duet-console-alert')
     const stageEl = element.querySelector('#duet-stage')
-    const summaryEl = element.querySelector('#duet-summary')
     const transcriptEl = element.querySelector('#duet-transcript')
+    const newTheaterButton = element.querySelector('#duet-new')
     const historyButton = element.querySelector('#duet-history-open')
+    const exportButton = element.querySelector('#duet-export')
 
+    const storedDuetDraft = readStoredDuetDraft()
+    let hasStoredDuetDraft = Boolean(storedDuetDraft)
     let selectedA = allAgents[0] ? allAgents[0].id : ''
     let selectedB = allAgents.length > 1 ? allAgents[1].id : ''
+    if (storedDuetDraft) {
+      if (
+        typeof storedDuetDraft.selectedA === 'string' &&
+        findAgent(storedDuetDraft.selectedA)
+      ) {
+        selectedA = storedDuetDraft.selectedA
+      }
+      if (
+        typeof storedDuetDraft.selectedB === 'string' &&
+        findAgent(storedDuetDraft.selectedB)
+      ) {
+        selectedB = storedDuetDraft.selectedB
+      }
+      if (typeof storedDuetDraft.topic === 'string') {
+        topicInput.value = storedDuetDraft.topic.slice(0, 200)
+      }
+      if (
+        Number.isInteger(storedDuetDraft.durationMinutes) &&
+        storedDuetDraft.durationMinutes >= 1 &&
+        storedDuetDraft.durationMinutes <= 60
+      ) {
+        durationInput.value = String(storedDuetDraft.durationMinutes)
+      }
+      if (
+        Number.isInteger(storedDuetDraft.intervalSeconds) &&
+        storedDuetDraft.intervalSeconds >= 1 &&
+        storedDuetDraft.intervalSeconds <= 120
+      ) {
+        intervalInput.value = String(storedDuetDraft.intervalSeconds)
+      }
+    }
 
     let runStatus = 'idle' // idle | running | done
     let phase = 'idle' // idle | waiting | speaking | ended
@@ -170,11 +211,13 @@
     let starting = false
     let historyViewing = false
     let historyThread = null
-    let historySnapshot = null
     let historyOverlay = null
     let historyOverlayKeydown = null
     let historyPreviousFocus = null
     let historyOpening = false
+    let exporting = false
+    let newTheaterBusy = false
+    let restoringTheater = false
     let viewDestroyed = false
 
     let runToken = 0
@@ -186,6 +229,43 @@
     let countdownTimer = null
     let sleepCancel = null
     let activeRequestId = null
+
+    function readStoredDuetDraft() {
+      try {
+        const raw = window.localStorage.getItem(DUET_DRAFT_KEY)
+        if (!raw) return null
+        const value = JSON.parse(raw)
+        return value &&
+          typeof value === 'object' &&
+          !Array.isArray(value)
+          ? value
+          : null
+      } catch {
+        return null
+      }
+    }
+
+    function saveDuetDraft() {
+      const payload = {
+        selectedA,
+        selectedB,
+        topic: topicInput.value
+      }
+      const duration = Number(durationInput.value)
+      const interval = Number(intervalInput.value)
+      if (Number.isInteger(duration) && duration >= 1 && duration <= 60) {
+        payload.durationMinutes = duration
+      }
+      if (Number.isInteger(interval) && interval >= 1 && interval <= 120) {
+        payload.intervalSeconds = interval
+      }
+      try {
+        window.localStorage.setItem(DUET_DRAFT_KEY, JSON.stringify(payload))
+        hasStoredDuetDraft = true
+      } catch {
+        // 存储不可用时仍可正常编辑，只是重启后不保留输入。
+      }
+    }
 
     function findAgent(id) {
       return allAgents.find((agent) => agent.id === id) || null
@@ -248,17 +328,7 @@
 
     function renderConsoleAlert() {
       const parts = []
-      if (historyViewing) {
-        parts.push(
-          '<div class="inline-banner inline-banner--info">' +
-            Echo.icon('history', 16) +
-            '<span>正在查看历史记录：' +
-            Echo.escapeHtml(historyThread ? historyThread.title : '') +
-            '</span>' +
-            '<button class="text-btn" type="button" data-console-action="history-back">返回当前舞台</button>' +
-            '</div>'
-        )
-      } else {
+      if (!historyViewing) {
         if (!ctx.settings.hasApiKey) {
           parts.push(
             '<div class="inline-banner inline-banner--warn">' +
@@ -285,17 +355,23 @@
     function updateHistoryButton() {
       if (!historyButton) return
       historyButton.disabled =
-        Boolean(starting) || runStatus === 'running' || viewDestroyed
+        Boolean(starting) ||
+        runStatus === 'running' ||
+        newTheaterBusy ||
+        restoringTheater ||
+        viewDestroyed
       historyButton.innerHTML =
-        Echo.icon(historyViewing ? 'refresh' : 'history', 15) +
-        '<span>' +
-        (historyViewing ? '返回当前舞台' : '历史记录') +
-        '</span>'
+        Echo.icon('history', 15) + '<span>历史记录</span>'
     }
 
     function updateConsole() {
       const running = runStatus === 'running'
-      const locked = running || Boolean(starting) || historyViewing
+      const locked =
+        running ||
+        Boolean(starting) ||
+        historyViewing ||
+        newTheaterBusy ||
+        restoringTheater
       const hasKey = Boolean(ctx.settings.hasApiKey)
       const pairReady = selectedPairIsReady()
 
@@ -309,7 +385,12 @@
       startButton.hidden = running
       stopButton.hidden = !running
       startButton.disabled =
-        historyViewing || Boolean(starting) || !hasKey || !pairReady
+        historyViewing ||
+        Boolean(starting) ||
+        newTheaterBusy ||
+        restoringTheater ||
+        !hasKey ||
+        !pairReady
       const label = startButton.querySelector('span')
       if (label) {
         label.textContent = historyViewing
@@ -321,6 +402,24 @@
               : '开始对谈'
       }
 
+      if (newTheaterButton) {
+        newTheaterButton.disabled =
+          Boolean(starting) ||
+          runStatus === 'running' ||
+          newTheaterBusy ||
+          restoringTheater ||
+          viewDestroyed
+      }
+      if (exportButton) {
+        exportButton.disabled =
+          Boolean(starting) ||
+          runStatus === 'running' ||
+          newTheaterBusy ||
+          restoringTheater ||
+          exporting ||
+          viewDestroyed ||
+          transcript.length === 0
+      }
       updateHistoryButton()
       renderConsoleAlert()
     }
@@ -329,6 +428,7 @@
       consoleError = ''
       Echo.setFieldInvalid(durationInput, '')
       Echo.setFieldInvalid(intervalInput, '')
+      saveDuetDraft()
       updateConsole()
       if (runStatus === 'idle' && !historyViewing) renderStage()
     }
@@ -365,6 +465,7 @@
     })
 
     topicInput.addEventListener('input', () => {
+      saveDuetDraft()
       if (consoleError) {
         consoleError = ''
         renderConsoleAlert()
@@ -377,10 +478,6 @@
       const button = event.target.closest('[data-console-action]')
       if (!button) return
       const action = button.getAttribute('data-console-action')
-      if (action === 'history-back') {
-        exitHistory()
-        return
-      }
       if (action === 'settings') ctx.navigate('settings')
       if (action === 'create') {
         if (typeof ctx.openAgentCreator === 'function') {
@@ -516,29 +613,6 @@
       if (valueEl) valueEl.textContent = Echo.formatClock(remainingMs)
     }
 
-    function renderSummary() {
-      if (runStatus === 'idle' || runStatus === 'running') {
-        summaryEl.hidden = true
-        summaryEl.textContent = ''
-        return
-      }
-      let message = ''
-      if (finishReason === 'time') message = '时间到，对谈自动结束。'
-      else if (finishReason === 'user') message = '你提前结束了这场对谈。'
-      else if (finishReason === 'limit') {
-        message = '已达到单场 ' + MAX_TURNS + ' 轮上限，对谈自动结束。'
-      } else if (finishReason === 'error') {
-        message = runError || '生成中断，对谈已结束。'
-      } else if (finishReason === 'interrupted') {
-        message = '上次对谈没有正常结束，已完成的对白已保留。'
-      } else {
-        message = '对谈结束。'
-      }
-      summaryEl.hidden = false
-      summaryEl.className = 'duet-summary'
-      summaryEl.textContent = message
-    }
-
     /* -------------------------- 历史记录 -------------------------- */
 
     function historyStatusText(thread) {
@@ -611,38 +685,434 @@
       })
     }
 
-    function captureDisplayState() {
+    function escapeMarkdownInline(value) {
+      return String(value == null ? '' : value)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/([\\`*_\[\]])/g, '\\$1')
+    }
+
+    function currentDuetRecord() {
+      if (historyViewing && historyThread) return historyThread
+      if (!currentThreadId) return null
+      return (
+        Echo.historyStore
+          .list()
+          .find(
+            (thread) =>
+              thread.id === currentThreadId && thread.kind === 'duet'
+          ) || null
+      )
+    }
+
+    function latestDuetThread() {
+      return (
+        Echo.historyStore
+          .list()
+          .filter(
+            (thread) =>
+              thread.kind === 'duet' && Number(thread.messageCount) > 0
+          )
+          .sort((left, right) => {
+            const leftTime = Date.parse(left.updatedAt)
+            const rightTime = Date.parse(right.updatedAt)
+            return (
+              (Number.isFinite(rightTime) ? rightTime : 0) -
+              (Number.isFinite(leftTime) ? leftTime : 0)
+            )
+          })[0] || null
+      )
+    }
+
+    function snapshotDuetSession() {
       return {
-        runStatus,
-        phase,
-        runAgents: runAgents ? runAgents.slice() : null,
+        runStatus: runStatus === 'running' ? 'done' : runStatus,
+        phase: runStatus === 'running' ? 'ended' : phase,
+        runAgents: runAgents
+          ? runAgents.map((agent) => (agent ? Object.assign({}, agent) : null))
+          : null,
         transcript: transcript.slice(),
-        draft: draft ? { ...draft } : null,
         currentSpeakerId,
         turnCount,
         runError,
         finishReason,
         remainingMs,
-        endAt,
         consoleError,
-        recordError
+        recordError,
+        currentThreadId,
+        historyViewing,
+        historyThread: historyThread ? Object.assign({}, historyThread) : null,
+        selectedA,
+        selectedB,
+        topic: topicInput.value,
+        duration: durationInput.value,
+        interval: intervalInput.value
       }
     }
 
-    function restoreDisplayState(snapshot) {
-      runStatus = snapshot ? snapshot.runStatus : 'idle'
-      phase = snapshot ? snapshot.phase : 'idle'
-      runAgents = snapshot ? snapshot.runAgents : null
-      transcript = snapshot ? snapshot.transcript : []
-      draft = snapshot ? snapshot.draft : null
-      currentSpeakerId = snapshot ? snapshot.currentSpeakerId : null
-      turnCount = snapshot ? snapshot.turnCount : 0
-      runError = snapshot ? snapshot.runError : ''
-      finishReason = snapshot ? snapshot.finishReason : null
-      remainingMs = snapshot ? snapshot.remainingMs : 0
-      endAt = snapshot ? snapshot.endAt : 0
-      consoleError = snapshot ? snapshot.consoleError : ''
-      recordError = snapshot ? snapshot.recordError : ''
+    function applyDuetSession(snapshot) {
+      if (!snapshot || typeof snapshot !== 'object') return false
+      if (snapshot.historyViewing === true) {
+        const viewingThread =
+          snapshot.historyThread && typeof snapshot.historyThread === 'object'
+            ? snapshot.historyThread
+            : null
+        if (
+          !viewingThread ||
+          !Echo.historyStore
+            .list()
+            .some(
+              (thread) =>
+                thread.kind === 'duet' && thread.id === viewingThread.id
+            )
+        ) {
+          return false
+        }
+      }
+      if (typeof snapshot.selectedA === 'string') selectedA = snapshot.selectedA
+      if (typeof snapshot.selectedB === 'string') selectedB = snapshot.selectedB
+      if (typeof snapshot.topic === 'string') {
+        topicInput.value = snapshot.topic.slice(0, 200)
+      }
+      if (snapshot.duration != null) {
+        durationInput.value = String(snapshot.duration)
+      }
+      if (snapshot.interval != null) {
+        intervalInput.value = String(snapshot.interval)
+      }
+      refreshSelectOptions()
+      saveDuetDraft()
+
+      runAgents = Array.isArray(snapshot.runAgents)
+        ? snapshot.runAgents.map((agent) =>
+            agent ? Object.assign({}, agent) : null
+          )
+        : null
+      transcript = Array.isArray(snapshot.transcript)
+        ? snapshot.transcript.slice()
+        : []
+      draft = null
+      currentSpeakerId =
+        typeof snapshot.currentSpeakerId === 'string'
+          ? snapshot.currentSpeakerId
+          : null
+      turnCount = Number.isInteger(snapshot.turnCount)
+        ? Math.max(0, snapshot.turnCount)
+        : transcript.length
+      runError = typeof snapshot.runError === 'string' ? snapshot.runError : ''
+      finishReason =
+        typeof snapshot.finishReason === 'string'
+          ? snapshot.finishReason
+          : null
+      remainingMs =
+        typeof snapshot.remainingMs === 'number' &&
+        Number.isFinite(snapshot.remainingMs)
+          ? Math.max(0, snapshot.remainingMs)
+          : 0
+      consoleError =
+        typeof snapshot.consoleError === 'string' ? snapshot.consoleError : ''
+      recordError =
+        typeof snapshot.recordError === 'string' ? snapshot.recordError : ''
+      currentThreadId =
+        typeof snapshot.currentThreadId === 'string'
+          ? snapshot.currentThreadId
+          : ''
+      runStatus =
+        snapshot.runStatus === 'done' || snapshot.runStatus === 'running'
+          ? 'done'
+          : 'idle'
+      phase =
+        typeof snapshot.phase === 'string'
+          ? snapshot.phase
+          : runStatus === 'done'
+            ? 'ended'
+            : 'idle'
+      historyThread =
+        snapshot.historyThread && typeof snapshot.historyThread === 'object'
+          ? Object.assign({}, snapshot.historyThread)
+          : null
+      historyViewing =
+        snapshot.historyViewing === true && Boolean(historyThread)
+      if (historyViewing) {
+        runStatus = 'done'
+        phase = 'ended'
+      }
+      starting = false
+      newTheaterBusy = false
+      restoringTheater = false
+      stopRequested = false
+      renderStage()
+      renderTranscript()
+      updateConsole()
+      scrollTranscriptToBottom()
+      return true
+    }
+
+    function applyRestoredTheater(thread, messages) {
+      if (!hasStoredDuetDraft) {
+        const snapshots = Array.isArray(thread.agents) ? thread.agents : []
+        const liveA = snapshots[0] ? findAgent(snapshots[0].id) : null
+        const liveB = snapshots[1] ? findAgent(snapshots[1].id) : null
+        if (liveA && liveB && liveA.id !== liveB.id) {
+          selectedA = liveA.id
+          selectedB = liveB.id
+        }
+        if (typeof thread.scenario === 'string') {
+          topicInput.value = thread.scenario
+        }
+        if (Number.isInteger(thread.durationMinutes)) {
+          durationInput.value = String(thread.durationMinutes)
+        }
+        if (Number.isInteger(thread.intervalSeconds)) {
+          intervalInput.value = String(thread.intervalSeconds)
+        }
+      }
+      refreshSelectOptions()
+      saveDuetDraft()
+
+      runAgents = resolveHistoryAgents(thread)
+      transcript = messages.slice()
+      draft = null
+      currentSpeakerId = null
+      turnCount = messages.length
+      runError = thread.error || ''
+      finishReason = thread.finishReason || null
+      remainingMs = 0
+      endAt = 0
+      consoleError = ''
+      recordError = ''
+      runStatus = 'done'
+      phase = 'ended'
+      currentThreadId = thread.id
+      starting = false
+      stopRequested = false
+      historyViewing = true
+      historyThread = thread
+      restoringTheater = false
+      renderStage()
+      renderTranscript()
+      updateConsole()
+      scrollTranscriptToBottom()
+    }
+
+    async function restoreLastTheater() {
+      if (viewDestroyed) return
+      const thread = latestDuetThread()
+      if (!thread) return
+      const cached = Echo.historyStore.peekThread(thread.id)
+      if (cached) {
+        applyRestoredTheater(thread, cached)
+        return
+      }
+      restoringTheater = true
+      renderTranscript()
+      updateConsole()
+      let messages = null
+      try {
+        messages = await Echo.historyStore.getThread(thread.id)
+      } catch (error) {
+        if (!viewDestroyed) {
+          Echo.toast(
+            '读取上一次的剧场失败：' + Echo.errorMessage(error),
+            'error'
+          )
+        }
+      }
+      if (viewDestroyed) return
+      restoringTheater = false
+      if (messages) {
+        applyRestoredTheater(thread, messages)
+      } else {
+        renderStage()
+        renderTranscript()
+          updateConsole()
+        scrollTranscriptToBottom()
+      }
+    }
+
+    function duetExportTitle() {
+      const id =
+        historyViewing && historyThread ? historyThread.id : currentThreadId
+      return '双人剧场' + Echo.historyStore.sequenceNumber('duet', id)
+    }
+
+    function buildDuetMarkdown(title) {
+      const record = currentDuetRecord()
+      const pair = runAgents || currentPair()
+      const info = []
+      const names = pair
+        .map((agent) =>
+          agent && agent.name ? escapeMarkdownInline(agent.name) : ''
+        )
+        .filter(Boolean)
+      if (names.length) info.push('- 智能体：' + names.join(' × '))
+      const scenario =
+        record && typeof record.scenario === 'string'
+          ? record.scenario.trim()
+          : topicInput.value.trim()
+      if (scenario) info.push('- 话题 / 场景：' + scenario)
+      const duration =
+        record && Number.isInteger(record.durationMinutes)
+          ? record.durationMinutes
+          : Number(durationInput.value)
+      if (Number.isFinite(duration) && duration > 0) {
+        info.push('- 对谈时长：' + duration + ' 分钟')
+      }
+      const interval =
+        record && Number.isInteger(record.intervalSeconds)
+          ? record.intervalSeconds
+          : Number(intervalInput.value)
+      if (Number.isFinite(interval) && interval > 0) {
+        info.push('- 发言间隔：' + interval + ' 秒')
+      }
+      const parts = ['# ' + escapeMarkdownInline(title || '双人剧场')]
+      if (info.length) parts.push('## 对谈信息\n\n' + info.join('\n'))
+      if (transcript.length) {
+        parts.push('## 对白')
+        for (const message of transcript) {
+          const agent =
+            pair.find((item) => item && item.id === message.agentId) || pair[0]
+          const name = escapeMarkdownInline(agent && agent.name) || '智能体'
+          parts.push(name + '：' + Echo.normalizeAssistantText(message.content))
+        }
+      }
+      return parts.join('\n\n') + '\n'
+    }
+
+    async function exportDuetMarkdown() {
+      if (
+        viewDestroyed ||
+        starting ||
+        runStatus === 'running' ||
+        newTheaterBusy ||
+        restoringTheater ||
+        exporting ||
+        !transcript.length
+      ) {
+        return
+      }
+      const confirmed = await Echo.confirm(
+        '导出当前双人剧场的 Markdown？\n\n导出的文件会包含对谈信息和全部对白，请只保存到安全的位置。'
+      )
+      if (!confirmed || viewDestroyed) return
+      exporting = true
+      updateConsole()
+      try {
+        const title = duetExportTitle()
+        const markdown = buildDuetMarkdown(title)
+        const result = await window.echo.duet.exportMarkdown({
+          title,
+          markdown
+        })
+        if (!result || result.canceled) return
+        if (!result.ok) {
+          void Echo.notice(
+            '导出失败：' + (result.error || '请稍后再试。'),
+            'error'
+          )
+          return
+        }
+        Echo.toast('Markdown 已导出', 'success')
+      } catch (error) {
+        void Echo.notice('导出失败：' + Echo.errorMessage(error), 'error')
+      } finally {
+        exporting = false
+        if (!viewDestroyed) updateConsole()
+      }
+    }
+
+    async function startNewTheater(trigger) {
+      if (
+        viewDestroyed ||
+        starting ||
+        runStatus === 'running' ||
+        historyOpening ||
+        newTheaterBusy ||
+        restoringTheater
+      ) {
+        return
+      }
+      newTheaterBusy = true
+      if (trigger) trigger.disabled = true
+      updateConsole()
+      try {
+        if (!historyViewing && currentThreadId && transcript.length) {
+          await persistDuetProgress({})
+          if (viewDestroyed) return
+          if (recordError) {
+            newTheaterBusy = false
+            updateConsole()
+            void Echo.notice(
+              '当前对谈还没有保存成功，暂时不能新建剧场。',
+              'error'
+            )
+            return
+          }
+        } else if (!historyViewing && currentThreadId) {
+          await Echo.historyStore.whenIdle(currentThreadId)
+          if (viewDestroyed) return
+        }
+      } catch (error) {
+        newTheaterBusy = false
+        updateConsole()
+        if (!viewDestroyed) {
+          void Echo.notice(
+            '新建剧场失败：' + Echo.errorMessage(error),
+            'error'
+          )
+        }
+        return
+      }
+
+      if (viewDestroyed) return
+      closeHistoryModal()
+      if (deadlineTimer) {
+        window.clearTimeout(deadlineTimer)
+        deadlineTimer = null
+      }
+      if (countdownTimer) {
+        window.clearInterval(countdownTimer)
+        countdownTimer = null
+      }
+      if (sleepCancel) {
+        const cancel = sleepCancel
+        sleepCancel = null
+        cancel()
+      }
+      if (activeRequestId) {
+        const requestId = activeRequestId
+        activeRequestId = null
+        window.echo.ai.abort(requestId)
+      }
+      runToken += 1
+      finishedForToken = -1
+      stopRequested = false
+      runStatus = 'idle'
+      phase = 'idle'
+      runAgents = null
+      transcript = []
+      draft = null
+      currentSpeakerId = null
+      turnCount = 0
+      runError = ''
+      finishReason = null
+      remainingMs = 0
+      endAt = 0
+      consoleError = ''
+      recordError = ''
+      currentThreadId = ''
+      starting = false
+      historyViewing = false
+      historyThread = null
+      newTheaterBusy = false
+      renderStage()
+      renderTranscript()
+      updateConsole()
+      scrollTranscriptToBottom()
+      if (!viewDestroyed) {
+        if (!startButton.disabled) startButton.focus()
+        else topicInput.focus()
+      }
     }
 
     function closeHistoryModal() {
@@ -673,7 +1143,9 @@
         starting ||
         runStatus === 'running' ||
         historyOverlay ||
-        historyOpening
+        historyOpening ||
+        newTheaterBusy ||
+        restoringTheater
       ) {
         return
       }
@@ -822,9 +1294,10 @@
     }
 
     function enterHistory(thread, messages) {
-      if (!thread || starting || runStatus === 'running') return
+      if (!thread || starting || runStatus === 'running' || restoringTheater) {
+        return
+      }
       closeHistoryModal()
-      if (!historyViewing) historySnapshot = captureDisplayState()
       historyViewing = true
       historyThread = thread
 
@@ -845,21 +1318,6 @@
 
       renderStage()
       renderTranscript()
-      renderSummary()
-      updateConsole()
-      scrollTranscriptToBottom()
-    }
-
-    function exitHistory() {
-      if (!historyViewing) return
-      const snapshot = historySnapshot
-      historySnapshot = null
-      historyViewing = false
-      historyThread = null
-      restoreDisplayState(snapshot)
-      renderStage()
-      renderTranscript()
-      renderSummary()
       updateConsole()
       scrollTranscriptToBottom()
     }
@@ -896,7 +1354,9 @@
 
       if (!hasContent) {
         let placeholder = ''
-        if (runStatus === 'running') {
+        if (restoringTheater) {
+          placeholder = '正在载入上一次的剧场…'
+        } else if (runStatus === 'running') {
           placeholder = '第一句正在酝酿…'
         } else if (runStatus === 'done') {
           placeholder = '这场对谈没有留下对白。'
@@ -1060,7 +1520,6 @@
 
       renderTranscript()
       renderStage()
-      renderSummary()
       updateConsole()
       scrollTranscriptToBottom()
       if (reason === 'error') {
@@ -1220,12 +1679,21 @@
     }
 
     async function startDuet() {
-      if (runStatus === 'running' || starting || historyViewing) return
+      if (
+        runStatus === 'running' ||
+        starting ||
+        historyViewing ||
+        newTheaterBusy ||
+        restoringTheater
+      ) {
+        return
+      }
 
       consoleError = ''
       recordError = ''
       Echo.setFieldInvalid(durationInput, '')
       Echo.setFieldInvalid(intervalInput, '')
+      saveDuetDraft()
       if (!ctx.settings.hasApiKey) {
         void Echo.notice('请先配置 DeepSeek API Key。', 'error')
         return
@@ -1326,7 +1794,6 @@
 
       renderStage()
       renderTranscript()
-      renderSummary()
       updateConsole()
       scrollTranscriptToBottom()
 
@@ -1349,23 +1816,35 @@
       if (runStatus !== 'running') return
       finishRun(runToken, 'user')
     })
+    if (newTheaterButton) {
+      newTheaterButton.addEventListener('click', () => {
+        void startNewTheater(newTheaterButton)
+      })
+    }
     if (historyButton) {
       historyButton.addEventListener('click', () => {
-        if (historyViewing) {
-          exitHistory()
-          return
-        }
         void openHistoryPicker()
+      })
+    }
+    if (exportButton) {
+      exportButton.addEventListener('click', () => {
+        void exportDuetMarkdown()
       })
     }
 
     refreshSelectOptions()
-    updateConsole()
-    renderStage()
-    renderTranscript()
+    if (!applyDuetSession(ctx.duet)) {
+      updateConsole()
+      renderStage()
+      renderTranscript()
+      void restoreLastTheater()
+    }
 
     return {
       element,
+      mounted() {
+        scrollTranscriptToBottom()
+      },
       async beforeLeave() {
         if (runStatus !== 'running') return true
         return Echo.confirm(
@@ -1375,6 +1854,9 @@
       destroy() {
         if (runStatus === 'running') {
           finishRun(runToken, 'user')
+        }
+        if (typeof ctx.setDuet === 'function') {
+          ctx.setDuet(restoringTheater ? null : snapshotDuetSession())
         }
         viewDestroyed = true
         runToken += 1

@@ -10,6 +10,7 @@
   const MAX_SCENE_DIALOGUE_TURNS =
     (Echo.prompts && Echo.prompts.INSPIRATION_MAX_DIALOGUE_TURNS) || 8
   const REQUEST_TIMEOUT_MS = 120000
+  const STREAM_REVEAL_INTERVAL_MS = 24
   const PROMPT_LEAK_MARKERS = [
     '【角色设定】',
     '【说话风格样本】',
@@ -72,6 +73,9 @@
       '  </div>' +
       (showActions
         ? '<div class="page-actions">' +
+          '<button class="btn btn-ghost btn-small" type="button" id="inspiration-new-story">' +
+          Echo.icon('plus', 15) +
+          '<span>新建故事</span></button>' +
           '<button class="btn btn-ghost btn-small" type="button" id="inspiration-history-open">' +
           Echo.icon('history', 15) +
           '<span>历史记录</span></button>' +
@@ -281,7 +285,7 @@
         '</div>'
       )
     }
-    const label = segment.type === 'scene' ? '场景' : '旁白'
+    const label = '旁白'
     return (
       '<section class="story-block story-block--' +
       segment.type +
@@ -300,6 +304,24 @@
     )
   }
 
+  function storyRoundRanges(list) {
+    const items = Array.isArray(list) ? list : []
+    const rounds = []
+    let current = null
+    items.forEach((segment, index) => {
+      if (
+        !current ||
+        (segment.type === 'scene' && current.segments.length > 0)
+      ) {
+        current = { start: index, end: index + 1, segments: [] }
+        rounds.push(current)
+      }
+      current.segments.push(segment)
+      current.end = index + 1
+    })
+    return rounds
+  }
+
   Echo.views.inspiration = function (ctx) {
     const element = document.createElement('div')
     element.className = 'page page--inspiration'
@@ -312,6 +334,7 @@
       ctx.inspiration && typeof ctx.inspiration === 'object'
         ? ctx.inspiration
         : {}
+    let pendingNewStory = initial.pendingNew === true
     let priorText = typeof initial.priorText === 'string' ? initial.priorText : ''
     let outline = typeof initial.outline === 'string' ? initial.outline : ''
     let segments = normalizeInitialSegments(initial.segments)
@@ -333,17 +356,18 @@
     const hasInspirationHistory = Echo.historyStore
       .list()
       .some((thread) => thread.kind === 'inspiration')
-    let historyId =
-      initialHistoryId &&
-      Echo.historyStore
+    let historyId = ''
+    if (!pendingNewStory && initialHistoryId) {
+      const exists = Echo.historyStore
         .list()
         .some(
           (thread) =>
             thread.kind === 'inspiration' && thread.id === initialHistoryId
         )
-        ? initialHistoryId
-        : ''
-    const historyIdPruned = Boolean(initialHistoryId) && !historyId
+      if (exists) historyId = initialHistoryId
+    }
+    const historyIdPruned =
+      !pendingNewStory && Boolean(initialHistoryId) && !historyId
 
     const hasAnyContent =
       Boolean(priorText.trim()) || Boolean(outline.trim()) || segments.length > 0
@@ -374,7 +398,7 @@
       '    <div class="inspiration-console__body">' +
       '      <div class="field story-prior-field" id="inspiration-prior-field">' +
       '        <div class="field__head">' +
-      '          <span class="field-label">前文概要 <em>必填</em></span>' +
+      '          <span class="field-label">前文概要</span>' +
       '        </div>' +
       '        <button class="story-pick-card" type="button" id="inspiration-prior-trigger" aria-label="编辑前文概要">' +
       '          <span class="story-pick-card__label">' +
@@ -397,7 +421,7 @@
       '      </div>' +
       '      <div class="field story-cast-field" id="inspiration-cast-field">' +
       '        <div class="field__head">' +
-      '          <span class="field-label" id="inspiration-cast-label">登场角色 <em>必填</em></span>' +
+      '          <span class="field-label" id="inspiration-cast-label">登场角色</span>' +
       '        </div>' +
       '        <button class="story-pick-card" type="button" id="inspiration-cast-trigger" aria-label="选择登场角色">' +
       '          <span class="story-pick-card__label">' +
@@ -453,6 +477,7 @@
     const castError = castField.querySelector('.field-error')
     const generateButton = element.querySelector('#inspiration-generate')
     const stopButton = element.querySelector('#inspiration-stop')
+    const newStoryButton = element.querySelector('#inspiration-new-story')
     const exportButton = element.querySelector('#inspiration-export')
     const historyButton = element.querySelector('#inspiration-history-open')
     const consoleAlert = element.querySelector('#inspiration-console-alert')
@@ -553,7 +578,11 @@
 
     function syncContextDraft() {
       if (typeof ctx.setInspiration === 'function') {
-        ctx.setInspiration(snapshotDraft())
+        ctx.setInspiration(
+          Object.assign(snapshotDraft(), {
+            pendingNew: pendingNewStory
+          })
+        )
       }
     }
 
@@ -575,11 +604,50 @@
       storyEmpty.hidden = busy || Boolean(pending) || segments.length > 0
     }
 
+    function updateRegenerateButtons() {
+      const unavailable =
+        busy ||
+        destroyed ||
+        !ctx.settings ||
+        !ctx.settings.hasApiKey ||
+        !activeAgents.length
+      storyGenerated
+        .querySelectorAll('[data-story-regenerate]')
+        .forEach((button) => {
+          button.disabled = unavailable
+          button.hidden = unavailable
+          const actions = button.closest('.story-round__actions')
+          if (actions) actions.hidden = unavailable
+        })
+    }
+
     function renderGenerated() {
-      storyGenerated.innerHTML = segments
-        .map((segment) => storySegmentMarkup(segment, activeAgents))
+      const rounds = storyRoundRanges(segments)
+      storyGenerated.innerHTML = rounds
+        .map((round, index) => {
+          return (
+            '<div class="story-round" data-story-round="' +
+            index +
+            '">' +
+            round.segments
+              .map((segment) => storySegmentMarkup(segment, activeAgents))
+              .join('') +
+            '<div class="story-round__actions">' +
+            '<button class="btn btn-ghost btn-small story-regenerate" type="button" data-story-regenerate="' +
+            index +
+            '" aria-label="重新生成续写第 ' +
+            (index + 1) +
+            ' 幕">' +
+            Echo.icon('refresh', 14) +
+            '<span>重新生成续写</span>' +
+            '</button>' +
+            '</div>' +
+            '</div>'
+          )
+        })
         .join('')
       updateStoryVisibility()
+      updateRegenerateButtons()
     }
 
     function pendingMarkup() {
@@ -605,8 +673,7 @@
           '</div>'
         )
       }
-      const isScene = pending.type === 'scene'
-      const label = isScene ? '场景' : '旁白'
+      const label = '旁白'
       return (
         '<section class="story-block story-block--' +
         pending.type +
@@ -614,9 +681,7 @@
         '<div class="story-block__head">' +
         '<span class="story-label">' +
         label +
-        '</span><em class="typing-label">' +
-        (isScene ? '正在写场景…' : '正在写旁白…') +
-        '</em></div>' +
+        '</span><em class="typing-label">正在写旁白…</em></div>' +
         '<div class="story-prose" data-streaming-bubble>' +
         (text ? Echo.escapeHtml(text) : typingDots()) +
         '</div>' +
@@ -635,6 +700,117 @@
       storyPending.innerHTML = pendingMarkup()
       updateStoryVisibility()
       scrollStoryToBottom()
+    }
+
+    function updatePendingText() {
+      if (!pending) return
+      const bubble = storyPending.querySelector('[data-streaming-bubble]')
+      if (!bubble) {
+        renderPending()
+        return
+      }
+      if (pending.text) bubble.textContent = pending.text
+      else bubble.innerHTML = typingDots()
+      scrollStoryToBottom()
+    }
+
+    function cancelPendingReveal(state) {
+      const reveal = state && state.reveal
+      if (!reveal) return
+      reveal.cancelled = true
+      if (reveal.timer) {
+        window.clearTimeout(reveal.timer)
+        reveal.timer = 0
+      }
+      const waiters = reveal.waiters.splice(0)
+      for (const resolve of waiters) resolve()
+    }
+
+    function settlePendingReveal(state) {
+      const reveal = state && state.reveal
+      if (!reveal || reveal.cancelled || !reveal.apiDone) return
+      if (reveal.shownCount < reveal.targetChars.length) return
+      const waiters = reveal.waiters.splice(0)
+      for (const resolve of waiters) resolve()
+    }
+
+    function schedulePendingReveal(state) {
+      const reveal = state && state.reveal
+      if (!reveal || reveal.cancelled || destroyed) return
+      if (pending !== state) return
+      if (reveal.timer) return
+      if (reveal.shownCount >= reveal.targetChars.length) {
+        settlePendingReveal(state)
+        return
+      }
+      reveal.timer = window.setTimeout(() => {
+        reveal.timer = 0
+        if (destroyed || pending !== state || reveal.cancelled) {
+          cancelPendingReveal(state)
+          return
+        }
+        reveal.shownCount += 1
+        state.text = reveal.targetChars
+          .slice(0, reveal.shownCount)
+          .join('')
+        updatePendingText()
+        if (reveal.shownCount < reveal.targetChars.length) {
+          schedulePendingReveal(state)
+        } else {
+          settlePendingReveal(state)
+        }
+      }, STREAM_REVEAL_INTERVAL_MS)
+    }
+
+    function applyPendingTarget(state, target) {
+      const reveal = state && state.reveal
+      if (!reveal || reveal.cancelled) return
+      const targetChars = Array.from(String(target || ''))
+      const shownChars = Array.from(state.text || '')
+      let common = 0
+      while (
+        common < shownChars.length &&
+        common < targetChars.length &&
+        shownChars[common] === targetChars[common]
+      ) {
+        common += 1
+      }
+      if (common < shownChars.length) {
+        reveal.shownCount = common
+        state.text = targetChars.slice(0, common).join('')
+        if (pending === state) updatePendingText()
+      }
+      reveal.targetChars = targetChars
+      if (reveal.shownCount > reveal.targetChars.length) {
+        reveal.shownCount = reveal.targetChars.length
+        state.text = reveal.targetChars.join('')
+        if (pending === state) updatePendingText()
+      }
+      if (reveal.shownCount < reveal.targetChars.length) {
+        schedulePendingReveal(state)
+      } else {
+        settlePendingReveal(state)
+      }
+    }
+
+    function waitForPendingReveal(state) {
+      const reveal = state && state.reveal
+      if (!reveal) return Promise.resolve()
+      if (
+        reveal.cancelled ||
+        reveal.shownCount >= reveal.targetChars.length
+      ) {
+        return Promise.resolve()
+      }
+      return new Promise((resolve) => {
+        reveal.waiters.push(resolve)
+      })
+    }
+
+    function clearPendingBlock(state) {
+      cancelPendingReveal(state)
+      if (pending === state) pending = null
+      if (!destroyed) renderPending()
     }
 
     function renderPriorSummary() {
@@ -764,10 +940,12 @@
       if (exportButton) {
         exportButton.disabled = busy || destroyed || !hasStoryText
       }
+      if (newStoryButton) newStoryButton.disabled = busy || destroyed
       if (historyButton) historyButton.disabled = busy || destroyed
       renderPriorSummary()
       renderOutlineSummary()
       syncCastSelection()
+      updateRegenerateButtons()
     }
 
     function clearErrors() {
@@ -803,8 +981,23 @@
       return cast
     }
 
+    function commitPendingNewStory() {
+      if (!pendingNewStory) return
+      pendingNewStory = false
+      syncContextDraft()
+      dirty = true
+    }
+
     function scheduleSave() {
       syncContextDraft()
+      if (pendingNewStory) {
+        if (saveTimer) {
+          window.clearTimeout(saveTimer)
+          saveTimer = null
+        }
+        dirty = false
+        return
+      }
       dirty = true
       if (saveTimer) window.clearTimeout(saveTimer)
       saveTimer = window.setTimeout(() => {
@@ -817,6 +1010,10 @@
       if (saveTimer) {
         window.clearTimeout(saveTimer)
         saveTimer = null
+      }
+      if (pendingNewStory) {
+        dirty = false
+        return saveChain
       }
       if (!dirty) return saveChain
       dirty = false
@@ -946,6 +1143,7 @@
       if (!generation) return
       generation.aborted = true
       if (generation.active) generation.active.cancel()
+      if (pending) cancelPendingReveal(pending)
     }
 
     function parseDirectorChoice(text, cast) {
@@ -981,14 +1179,14 @@
       return { end: true }
     }
 
-    async function chooseNextActor(run, cast, turnCount) {
+    async function chooseNextActor(run, cast, turnCount, contextSegments) {
       if (run.aborted) return null
-      setStatus('正在根据场景决定下一位发言的角色…')
+      setStatus('正在根据旁白决定下一位发言的角色…')
       const result = await requestAi(run, {
         messages: Echo.prompts.buildInspirationDirectorMessages({
           priorText,
           outline,
-          segments: segments.slice(),
+          segments: contextSegments.slice(),
           cast,
           turnCount,
           maxTurns: MAX_SCENE_DIALOGUE_TURNS
@@ -999,17 +1197,17 @@
       })
       if (run.aborted) return null
       if (!result.ok) {
-        throw new Error(result.error || '场景调度失败，请重试。')
+        throw new Error(result.error || '旁白调度失败，请重试。')
       }
       return parseDirectorChoice(result.text, cast)
     }
 
-    function buildMessagesFor(type, actor, cast) {
+    function buildMessagesFor(type, actor, cast, contextSegments) {
       if (type === 'scene') {
         return Echo.prompts.buildInspirationSceneMessages({
           priorText,
           outline,
-          segments: segments.slice(),
+          segments: contextSegments.slice(),
           cast
         })
       }
@@ -1017,7 +1215,7 @@
         return Echo.prompts.buildInspirationNarrationMessages({
           priorText,
           outline,
-          segments: segments.slice(),
+          segments: contextSegments.slice(),
           cast
         })
       }
@@ -1025,49 +1223,76 @@
         agent: actor,
         priorText,
         outline,
-        segments: segments.slice(),
+        segments: contextSegments.slice(),
         cast
       })
     }
 
-    async function generateBlock(run, type, actor, cast) {
+    async function generateBlock(
+      run,
+      type,
+      actor,
+      cast,
+      contextSegments,
+      commit
+    ) {
       if (run.aborted) return null
-      pending = {
+      const state = {
         type,
         agent: actor || null,
-        text: ''
+        text: '',
+        reveal: {
+          targetChars: [],
+          shownCount: 0,
+          timer: 0,
+          apiDone: false,
+          cancelled: false,
+          waiters: []
+        }
       }
+      pending = state
       renderPending()
       if (type === 'scene') setStatus('旁白正在写下一幕…')
       else if (type === 'narration') setStatus('旁白正在收束这一幕…')
       else setStatus('「' + actor.name + '」正在接话…')
 
       const payload = {
-        messages: buildMessagesFor(type, actor, cast),
+        messages: buildMessagesFor(type, actor, cast, contextSegments),
         maxTokens: 2048,
         temperature: type === 'dialogue' ? 1 : 0.95,
         timeoutMs: REQUEST_TIMEOUT_MS
       }
       const result = await requestAi(run, payload, (rawText) => {
-        if (destroyed || run.aborted || !pending) return
-        pending.text = normalizeGeneratedText(type, rawText)
-        renderPending()
+        if (destroyed || run.aborted || pending !== state) return
+        applyPendingTarget(state, normalizeGeneratedText(type, rawText))
       })
-      pending = null
-      if (!destroyed) renderPending()
-      if (run.aborted) return null
+      if (run.aborted || destroyed) {
+        clearPendingBlock(state)
+        return null
+      }
       if (!result.ok) {
+        clearPendingBlock(state)
         throw new Error(result.error || '续写失败，请重试。')
       }
 
       const content = normalizeGeneratedText(type, result.text)
       if (!content) {
+        clearPendingBlock(state)
         throw new Error(
           result.text && String(result.text).trim()
             ? '模型返回的内容无法展示（可能包含提示词），已中止本次续写。'
             : '模型没有返回内容，请重试。'
         )
       }
+
+      state.reveal.apiDone = true
+      applyPendingTarget(state, content)
+      await waitForPendingReveal(state)
+      if (run.aborted || destroyed) {
+        clearPendingBlock(state)
+        return null
+      }
+      clearPendingBlock(state)
 
       const segment = {
         id: Echo.createId('story'),
@@ -1079,33 +1304,71 @@
         segment.agentId = actor.id
         segment.agent = snapshotOfAgent(actor)
       }
-      segments.push(segment)
+      contextSegments.push(segment)
+      if (typeof commit === 'function') commit(segment)
       renderGenerated()
       scrollStoryToBottom()
       scheduleSave()
       return segment
     }
 
-    async function generateRound() {
+    async function generateRound(options) {
       if (busy || destroyed) return
+      const regenerateRound =
+        options && Number.isInteger(options.regenerateRound)
+          ? options.regenerateRound
+          : null
+      const rounds =
+        regenerateRound == null ? [] : storyRoundRanges(segments)
+      const target = regenerateRound == null ? null : rounds[regenerateRound]
+      if (regenerateRound != null && !target) return
       const cast = validateForGeneration()
       if (!cast) return
+      commitPendingNewStory()
+      const isRegenerate = Boolean(target)
+      let scopeSegments = segments
+      let commit = null
+      if (isRegenerate) {
+        segments.splice(target.start, target.end - target.start)
+        scopeSegments = segments.slice(0, target.start)
+        let inserted = 0
+        commit = (segment) => {
+          segments.splice(target.start + inserted, 0, segment)
+          inserted += 1
+        }
+      }
       const run = { aborted: false, active: null }
       generation = run
       busy = true
       clearErrors()
-      setStatus('正在续写这一幕…')
+      setStatus(isRegenerate ? '正在重新生成这一幕…' : '正在续写这一幕…')
+      if (isRegenerate) {
+        renderGenerated()
+        scheduleSave()
+      }
       syncControls()
 
       let failure = ''
       let actorTurns = 0
       try {
         await ensureActiveHistory()
-        const scene = await generateBlock(run, 'scene', null, cast)
+        const scene = await generateBlock(
+          run,
+          'scene',
+          null,
+          cast,
+          scopeSegments,
+          commit
+        )
         if (scene && !run.aborted) {
           while (!run.aborted) {
             if (actorTurns >= MAX_SCENE_DIALOGUE_TURNS) break
-            let choice = await chooseNextActor(run, cast, actorTurns)
+            let choice = await chooseNextActor(
+              run,
+              cast,
+              actorTurns,
+              scopeSegments
+            )
             if (!choice || run.aborted) break
             if (choice.end) {
               if (actorTurns === 0 && cast.length > 0) {
@@ -1115,12 +1378,26 @@
               }
             }
             if (!choice.agent) break
-            const line = await generateBlock(run, 'dialogue', choice.agent, cast)
+            const line = await generateBlock(
+              run,
+              'dialogue',
+              choice.agent,
+              cast,
+              scopeSegments,
+              commit
+            )
             if (!line) break
             actorTurns += 1
           }
           if (!run.aborted) {
-            await generateBlock(run, 'narration', null, cast)
+            await generateBlock(
+              run,
+              'narration',
+              null,
+              cast,
+              scopeSegments,
+              commit
+            )
           }
         }
       } catch (error) {
@@ -1128,6 +1405,7 @@
       } finally {
         const aborted = run.aborted
         generation = null
+        if (pending) cancelPendingReveal(pending)
         pending = null
         if (!destroyed) {
           busy = false
@@ -1140,6 +1418,7 @@
                 : '这一幕写完了'
           )
           syncControls()
+          scrollStoryToBottom()
           if (failure && !aborted) {
             void Echo.notice('续写中断：' + failure, 'error')
           }
@@ -1227,6 +1506,7 @@
       outline = ''
       segments = []
       castIds.length = 0
+      if (pending) cancelPendingReveal(pending)
       pending = null
       clearErrors()
       renderPending()
@@ -1237,6 +1517,12 @@
 
     function applyHistoryRecord(result) {
       historyId = result.thread.id
+      pendingNewStory = false
+      if (saveTimer) {
+        window.clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      dirty = false
       priorText = typeof result.priorText === 'string' ? result.priorText : ''
       outline = typeof result.outline === 'string' ? result.outline : ''
       segments = normalizeInitialSegments(result.messages)
@@ -1249,6 +1535,7 @@
         if (id && activeIds.has(id) && !castIds.includes(id)) castIds.push(id)
       }
       sortCastIds()
+      if (pending) cancelPendingReveal(pending)
       pending = null
       clearErrors()
       setStatus('')
@@ -1280,7 +1567,9 @@
       historyOpening = true
       try {
         await flushSave()
-        if (!historyId && hasDraftContent()) await ensureActiveHistory()
+        if (!pendingNewStory && !historyId && hasDraftContent()) {
+          await ensureActiveHistory()
+        }
         await Echo.historyStore.refresh()
       } catch (error) {
         if (!destroyed) {
@@ -1321,7 +1610,6 @@
         '  <footer class="modal-foot">' +
         //'    <p class="hint">点击记录会载入当前工作区，可以继续续写；删除后无法恢复。</p>' +
         '    <div class="modal-foot__actions">' +
-        '      <button class="btn btn-soft" type="button" data-history-new>新建故事</button>' +
         '      <button class="btn btn-ghost" type="button" data-history-close>关闭</button>' +
         '    </div>' +
         '  </footer>' +
@@ -1421,11 +1709,6 @@
           closeHistoryModal()
           return
         }
-        const newButton = event.target.closest('[data-history-new]')
-        if (newButton) {
-          void startNewStory(newButton)
-          return
-        }
         const deleteButton = event.target.closest('[data-history-delete]')
         if (deleteButton) {
           void deleteEntry(deleteButton)
@@ -1449,14 +1732,10 @@
     }
 
     function exportStoryTitle() {
-      const prior = priorText.replace(/\s+/g, ' ').trim()
-      if (prior) return prior.length > 32 ? prior.slice(0, 31) + '…' : prior
-      const plot = outline.replace(/\s+/g, ' ').trim()
-      if (plot) return plot.length > 32 ? plot.slice(0, 31) + '…' : plot
-      const first = segments.find((segment) => segment.content)
-      const text = first ? String(first.content).replace(/\s+/g, ' ').trim() : ''
-      if (text) return text.length > 32 ? text.slice(0, 31) + '…' : text
-      return '创作灵感'
+      return (
+        '创作灵感' +
+        Echo.historyStore.sequenceNumber('inspiration', historyId)
+      )
     }
 
     function buildMarkdownDocument(title) {
@@ -1476,12 +1755,7 @@
         for (const segment of segments) {
           if (segment.type === 'dialogue') {
             const actor = storyActorFor(segment, activeAgents)
-            parts.push(
-              '**' +
-                escapeMarkdownInline(actor.name) +
-                '**：' +
-                segment.content
-            )
+            parts.push(escapeMarkdownInline(actor.name) + '：' + segment.content)
           } else {
             parts.push(segment.content)
           }
@@ -1678,7 +1952,7 @@
         '  </header>' +
         '  <div class="modal-body">' +
         '    <label class="field">' +
-        '      <span class="field-label">前文概要 <em>必填</em></span>' +
+        '      <span class="field-label">前文概要</span>' +
         '      <textarea id="inspiration-prior-modal-input" maxlength="' +
         MAX_PRIOR_CHARS +
         '" spellcheck="false" placeholder="把已经写好的前文概要贴在这里……">' +
@@ -1688,7 +1962,7 @@
         '    </label>' +
         '  </div>' +
         '  <footer class="modal-foot">' +
-        '    <p class="hint">前文概要保持原样。完整故事会自动保存到本机历史，之后可以继续续写。</p>' +
+        //'    <p class="hint">前文概要保持原样。完整故事会自动保存到本机历史，之后可以继续续写。</p>' +
         '    <div class="modal-foot__actions">' +
         '      <button class="btn btn-primary" type="button" data-prior-close>完成</button>' +
         '    </div>' +
@@ -1799,7 +2073,7 @@
         '  <div class="modal-body">' +
         '    <div class="field story-cast-field" id="inspiration-cast-modal-field">' +
         '      <div class="field__head">' +
-        '        <span class="field-label">登场角色 <em>必填</em></span>' +
+        '        <span class="field-label">登场角色</span>' +
         '        <span class="hint">可多选</span>' +
         '      </div>' +
         '      <div class="story-cast-list story-cast-list--modal" id="inspiration-cast-modal-list" role="group" aria-label="登场角色">' +
@@ -1885,6 +2159,20 @@
     async function startNewStory(trigger) {
       if (destroyed || busy) return
       if (trigger) trigger.disabled = true
+      if (pendingNewStory) {
+        if (saveTimer) {
+          window.clearTimeout(saveTimer)
+          saveTimer = null
+        }
+        dirty = false
+        if (trigger && trigger.isConnected) trigger.disabled = false
+        closeHistoryModal()
+        historyId = ''
+        resetDraftWorkspace()
+        syncContextDraft()
+        if (!destroyed) priorTrigger.focus()
+        return
+      }
       try {
         if (historyId) {
           await flushSave()
@@ -1903,8 +2191,13 @@
       closeHistoryModal()
       historyId = ''
       resetDraftWorkspace()
-      scheduleSave()
-      await flushSave()
+      if (saveTimer) {
+        window.clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      dirty = false
+      pendingNewStory = true
+      syncContextDraft()
       if (!destroyed) priorTrigger.focus()
     }
 
@@ -1921,7 +2214,23 @@
     generateButton.addEventListener('click', () => {
       void generateRound()
     })
+    storyGenerated.addEventListener('click', (event) => {
+      const target = event.target
+      const button =
+        target && typeof target.closest === 'function'
+          ? target.closest('[data-story-regenerate]')
+          : null
+      if (!button || button.disabled) return
+      const index = Number(button.getAttribute('data-story-regenerate'))
+      if (!Number.isInteger(index) || index < 0) return
+      void generateRound({ regenerateRound: index })
+    })
     stopButton.addEventListener('click', stopGeneration)
+    if (newStoryButton) {
+      newStoryButton.addEventListener('click', () => {
+        void startNewStory(newStoryButton)
+      })
+    }
     if (historyButton) {
       historyButton.addEventListener('click', () => {
         void openHistoryPicker()
@@ -1953,7 +2262,7 @@
     setStatus('')
     syncControls()
     if (castPruned || historyIdPruned) scheduleSave()
-    if (!historyId && segments.length > 0) {
+    if (!pendingNewStory && !historyId && segments.length > 0) {
       void ensureActiveHistory().catch((error) => {
         if (!destroyed) Echo.toast(Echo.errorMessage(error), 'error')
       })
@@ -1976,7 +2285,7 @@
       async beforeLeave() {
         if (busy) {
           const confirmed = await Echo.confirm(
-            '续写还没有完成，离开会停止这次生成。\n\n已经写出的段落会保留，未完成的段落会丢弃。确定离开吗？'
+            '续写还没有完成，离开会停止这次生成。\n\n已经生成的段落会保留，未完成的段落会丢弃。确定离开吗？'
           )
           if (!confirmed) return false
           stopGeneration()
@@ -1993,6 +2302,10 @@
         if (generation) {
           generation.aborted = true
           if (generation.active) generation.active.cancel()
+        }
+        if (pending) {
+          cancelPendingReveal(pending)
+          pending = null
         }
         if (saveTimer) {
           window.clearTimeout(saveTimer)

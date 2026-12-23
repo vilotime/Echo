@@ -40,12 +40,12 @@
       '    <p class="page-desc">在这里添加、编辑、删除、导入和导出智能体。</p>' +
       '  </div>' +
       '  <div class="page-actions">' +
-      '    <button class="btn btn-ghost" type="button" id="import-agent-btn">' +
-      Echo.icon('import') +
-      '导入 JSON</button>' +
-      '    <button class="btn btn-primary" type="button" id="new-agent-btn">' +
-      Echo.icon('plus') +
-      '新建智能体</button>' +
+      '    <button class="btn btn-ghost btn-small" type="button" id="new-agent-btn">' +
+      Echo.icon('plus', 15) +
+      '<span>新建智能体</span></button>' +
+      '    <button class="btn btn-ghost btn-small" type="button" id="import-agent-btn">' +
+      Echo.icon('import', 15) +
+      '<span>导入 JSON</span></button>' +
       '  </div>' +
       '</header>' +
       '<div id="agent-grid"></div>'

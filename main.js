@@ -188,7 +188,7 @@ app.whenReady().then(async () => {
     const storedSettings = await store.getStoredSettings()
     nativeTheme.themeSource = storedSettings.theme
   } catch {
-    nativeTheme.themeSource = 'system'
+    nativeTheme.themeSource = 'dark'
   }
   nativeTheme.on('updated', syncWindowChrome)
 
