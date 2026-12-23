@@ -90,6 +90,7 @@ npm run test:e2e            # 真实 Electron + 本地 mock DeepSeek 的端到�
 npm run test:e2e:main       # 只跑主流程
 npm run test:e2e:extra      # 只跑补充边界
 node test/make-store-screenshots.js # 用虚构演示数据重新生成 store/screenshots 下的商店截图（1920×1080）
+node test/make-store-screenshots.js --dark # 生成 store/screenshots-dark 下的四张基础展示图和一张创作灵感图（1920×1080）
 ```
 
 **Electron 版本要求**：固定使用 `43.10.1`，不要降回 `43.1.0`。在 Windows 上，Electron 43.1.0 的原生 `alert()` / `confirm()` 关闭后键盘输入会失效（输入不显示，退格仍然有效），官方在 43.7.6 修复（backport #54462）。当前应用的确认框统一使用渲染层的 `Echo.confirm()` 应用内 `<dialog>` 模态框；不要退回 `window.confirm()`，也不要使用 Electron 原生 `dialog.showMessageBoxSync`（Windows 原生提示框无法适配界面）。
@@ -141,12 +142,13 @@ test/
   e2e.js                主流程端到端测试
   e2e-extra.js          补充边界测试
   confirm-helper.js     测试用：自动点击应用内确认框的「确定」与结果提示框的「知道了」，并记录提示日志
-  make-store-screenshots.js 用虚构演示数据生成 store/screenshots 下的商店截图（手动运行，不进测试）
+  make-store-screenshots.js 用虚构演示数据生成 store/screenshots 下的商店截图；加 --dark 时生成 store/screenshots-dark 下的深色基础展示图和创作灵感图（手动运行，不进测试）
 scripts/
   start.js              npm start：移除 ELECTRON_RUN_AS_NODE、以项目目录为入口、带 --no-sandbox
   package.js            npm run dist：调用 electron-builder；用 UninstallerReader 绕过 NSIS 中间安装器运行
   afterPack.js          打包后删除未使用的 Windows DLL（dxcompiler.dll / dxil.dll）
 store/listing-logo-300.png 商店列表预览用的 300×300 不透明品牌橙图标（在 Partner Center 上传）
+store/screenshots-dark/ 虚构演示数据的深色界面展示图（四张基础展示 + 创作灵感，1920×1080）
 LICENSE                 MIT 许可证
 PRIVACY.md              隐私政策
 README.md               用户文档

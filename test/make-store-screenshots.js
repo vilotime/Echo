@@ -4,6 +4,9 @@
  * 生成 Microsoft Store 用的演示截图（虚构数据）。
  * 使用隔离的 userData，不会读写正式数据；不需要配置真实 API Key。
  * 运行：node test/make-store-screenshots.js
+ * 深色展示图：node test/make-store-screenshots.js --dark
+ *   --dark 输出四张基础展示图（单人对话、智能体库、智能体编辑、双人剧场）
+ *   和一张创作灵感展示图到 store/screenshots-dark/。
  */
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
@@ -17,7 +20,12 @@ const electronExe = require('electron')
 const wrapper = path.join(__dirname, 'test-main.js')
 const runRoot = path.join(__dirname, 'runs', 'store-shots')
 const dataDir = path.join(runRoot, 'data')
-const shotsDir = path.join(projectDir, 'store', 'screenshots')
+const darkMode = process.argv.includes('--dark')
+const shotsDir = path.join(
+  projectDir,
+  'store',
+  darkMode ? 'screenshots-dark' : 'screenshots'
+)
 
 const SCENE_KEY = 'sk-echo-store-demo'
 
@@ -448,6 +456,68 @@ function createSceneServer() {
   }
 }
 
+function inspirationAgent(name, agentIds) {
+  const agent = AGENTS.find((item) => item.name === name)
+  return {
+    id: agentIds[name],
+    name,
+    avatarEmoji: agent ? agent.emoji : '',
+    avatarColor: agent ? agent.color : '#C8553D'
+  }
+}
+
+function buildInspirationDemo(agentIds) {
+  const lin = inspirationAgent('林编辑', agentIds)
+  const ye = inspirationAgent('阿野', agentIds)
+  return {
+    historyId: '',
+    priorText:
+      '雨下了一夜。旧书店的灯还亮着。林编辑正准备关店，风铃忽然响了一声。门口站着一个背着琴盒的年轻人，肩头的雨水顺着手臂往下滴。他没有进来，只问了一句：那本绝版的诗集，还留着吗？她记得那个声音，也记得自己当时没有回答。',
+    outline:
+      '林编辑认出那本诗集是自己多年前遗失的；阿野带来一张旧唱片作为交换。两人在雨声里谈起各自放弃的梦，才发现那首被借走的歌，恰好是林编辑年轻时最喜欢的曲子。他们决定把书店的灯留到天亮。',
+    castIds: [lin.id, ye.id],
+    segments: [
+      {
+        type: 'scene',
+        content:
+          '林编辑没有立刻回答。她把手里的账本合上，望了一眼书架最高处。那里的灰尘被灯光照得发亮，像一层很薄的雪，封住了几本许久没有人翻动的旧书。\n\n门外的雨声把街道压得很低。阿野把琴盒放在门边，没有抖落肩上的水，只是安静地等着。雨水顺着他的袖口滴在门槛上，一下，又一下。\n\n柜台后的旧钟走得很慢。林编辑忽然想起，很多年前的某个冬天，也有人这样站在门口，问她能不能把灯留到天亮。'
+      },
+      {
+        type: 'dialogue',
+        agentId: lin.id,
+        agent: lin,
+        content:
+          '那本诗集我找了三年，连出版社的旧目录都翻过了。你怎么会知道它在我这里？'
+      },
+      {
+        type: 'dialogue',
+        agentId: ye.id,
+        agent: ye,
+        content:
+          '因为借走它的人，也借走了我母亲最喜欢的一首歌。她去世以后，我只在唱片的封套里见过那个名字。'
+      },
+      {
+        type: 'dialogue',
+        agentId: lin.id,
+        agent: lin,
+        content: '进来吧。雨这么大，书也怕潮。你也可以把琴盒放下来，慢慢说。'
+      },
+      {
+        type: 'dialogue',
+        agentId: ye.id,
+        agent: ye,
+        content:
+          '我用一张唱片换它，可以吗？那张唱片很少见，背面还留着我母亲写的一行字。'
+      },
+      {
+        type: 'narration',
+        content:
+          '林编辑侧过身，让门口的风铃又响了一次。阿野把琴盒提进来，雨水顺着盒角落在旧地板上，洇出一小片深色。他把唱片从外套里取出来，封套上还带着体温。\n\n炉子上的水慢慢响了。唱片转起来，歌声很轻，刚好盖过窗外的雨。那本诗集被放在两人中间的柜台上，谁也没有伸手去翻。\n\n窗外的天色一点点泛白。两人谁也没有再提那本诗集，却都没有起身去关灯。'
+      }
+    ]
+  }
+}
+
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -494,14 +564,14 @@ async function main() {
       mobile: false
     })
 
-    await page.evaluate(async ({ baseUrl, key }) => {
+    await page.evaluate(async ({ baseUrl, key, theme }) => {
       await window.echo.settings.save({
         baseUrl,
         model: 'deepseek-chat',
         apiKey: key,
-        theme: 'light'
+        theme
       })
-    }, { baseUrl, key: SCENE_KEY })
+    }, { baseUrl, key: SCENE_KEY, theme: darkMode ? 'dark' : 'light' })
 
     const agentIds = await page.evaluate(async (agents) => {
       const ids = {}
@@ -581,11 +651,20 @@ async function main() {
       .click()
     await page.waitForSelector('.modal.agent-editor')
     await page.waitForTimeout(300)
+    // CDP 模拟 1920×1080 时，backdrop-filter 会把编辑弹窗后的页面平铺成
+    // 重复图层；展示图改用临时模糊 .app-shell，保留相同的背景层次。
+    const editorBackdropStyle = await page.addStyleTag({
+      content:
+        '.modal-backdrop { backdrop-filter: none !important; }' +
+        '.app-shell { filter: blur(5px); }'
+    })
+    await page.waitForTimeout(100)
     await page.screenshot({
       path: path.join(shotsDir, '03-agent-editor.png'),
       animations: 'disabled',
       scale: 'css'
     })
+    await editorBackdropStyle.evaluate((node) => node.remove())
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.page--chat')
@@ -615,33 +694,95 @@ async function main() {
     })
 
     await page.click('#duet-stop')
-    await page.waitForSelector('#duet-summary:not([hidden])', { timeout: 15000 })
-    await wait(500)
-    await page.click('#duet-history-open')
-    await page.waitForSelector('.history-modal')
-    await page.waitForSelector('.history-item__main')
-    await page.locator('.history-item__main').first().click()
-    await page.waitForSelector('.history-modal', { state: 'detached' })
     await page.waitForFunction(
       () => {
-        const button = document.getElementById('duet-history-open')
-        return (
-          button &&
-          button.textContent.includes('返回当前舞台') &&
-          document.querySelectorAll('.duet-line').length >= 8
+        const start = document.getElementById('duet-start')
+        const stop = document.getElementById('duet-stop')
+        return Boolean(
+          start &&
+            !start.hidden &&
+            start.textContent.includes('再开一场') &&
+            stop &&
+            stop.hidden
         )
       },
       null,
       { timeout: 15000 }
     )
-    await page.mouse.move(1400, 170)
-    await page.screenshot({
-      path: path.join(shotsDir, '05-duet-history.png'),
-      animations: 'disabled',
-      scale: 'css'
-    })
 
-    console.log('[store-shot] 已生成 store/screenshots 下的演示截图')
+    if (darkMode) {
+      const story = buildInspirationDemo(agentIds)
+      await page.evaluate(async (draft) => {
+        await window.echo.inspiration.save(draft)
+      }, story)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
+      await page.waitForSelector('.page--chat')
+      await page.click('[data-nav="inspiration"]')
+      await page.waitForSelector('.page--inspiration')
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          ).length >= 5,
+        null,
+        { timeout: 15000 }
+      )
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('#inspiration-cast-preview .story-cast-chip')
+            .length === 2
+      )
+      await page.waitForTimeout(600)
+      await page.evaluate(() => {
+        const scroll = document.getElementById('inspiration-story-scroll')
+        if (scroll) scroll.scrollTop = 0
+      })
+      await page.mouse.move(1400, 260)
+      await page.screenshot({
+        path: path.join(shotsDir, '05-inspiration.png'),
+        animations: 'disabled',
+        scale: 'css'
+      })
+    } else {
+      await wait(500)
+      await page.click('#duet-history-open')
+      await page.waitForSelector('.history-modal')
+      await page.waitForSelector('.history-item__main')
+      await page.locator('.history-item__main').first().click()
+      await page.waitForSelector('.history-modal', { state: 'detached' })
+      await page.waitForFunction(
+        () => {
+          const start = document.getElementById('duet-start')
+          const button = document.getElementById('duet-history-open')
+          return Boolean(
+            document.querySelectorAll('.duet-line').length >= 8 &&
+              start &&
+              !start.hidden &&
+              start.disabled &&
+              start.textContent.includes('历史回放中') &&
+              button &&
+              button.textContent.includes('历史记录') &&
+              !button.textContent.includes('返回当前舞台')
+          )
+        },
+        null,
+        { timeout: 15000 }
+      )
+      await page.mouse.move(1400, 170)
+      await page.screenshot({
+        path: path.join(shotsDir, '05-duet-history.png'),
+        animations: 'disabled',
+        scale: 'css'
+      })
+    }
+
+    console.log(
+      '[store-shot] 已生成 ' +
+        (darkMode
+          ? 'store/screenshots-dark 下的四张基础展示图和创作灵感图'
+          : 'store/screenshots 下的演示截图')
+    )
   } finally {
     await app.close().catch(() => undefined)
     await scene.close().catch(() => undefined)
