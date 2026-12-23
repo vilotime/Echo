@@ -1335,6 +1335,53 @@ async function main() {
         '新话题的总结标题应出现在左侧话题列表'
       )
 
+      const railTypography = await page.evaluate(() => {
+        const title = document.querySelector(
+          '.topic-pick:not(.topic-pick--draft) .topic-pick__title'
+        )
+        const meta = document.querySelector(
+          '.topic-pick:not(.topic-pick--draft) .topic-pick__meta'
+        )
+        const preview = meta ? meta.querySelector('.topic-pick__preview') : null
+        const agentName = document.querySelector('.agent-pick__body strong')
+        const agentMeta = document.querySelector('.agent-pick__meta')
+        return {
+          titleSize: title ? getComputedStyle(title).fontSize : '',
+          titleOverflow: title ? getComputedStyle(title).textOverflow : '',
+          metaSize: meta ? getComputedStyle(meta).fontSize : '',
+          previewOverflow: preview
+            ? getComputedStyle(preview).textOverflow
+            : '',
+          previewWhiteSpace: preview
+            ? getComputedStyle(preview).whiteSpace
+            : '',
+          agentNameSize: agentName
+            ? getComputedStyle(agentName).fontSize
+            : '',
+          agentMetaSize: agentMeta
+            ? getComputedStyle(agentMeta).fontSize
+            : ''
+        }
+      })
+      assert.equal(
+        railTypography.titleSize,
+        railTypography.agentNameSize,
+        '话题标题字号应与左侧智能体名字一致'
+      )
+      assert.equal(
+        railTypography.metaSize,
+        '12px',
+        '话题小字应与创作灵感前文概要文字同大'
+      )
+      assert.equal(
+        railTypography.agentMetaSize,
+        '12px',
+        '智能体名字下方的「N 个话题」字号应同步放大'
+      )
+      assert.equal(railTypography.titleOverflow, 'ellipsis')
+      assert.equal(railTypography.previewOverflow, 'ellipsis')
+      assert.equal(railTypography.previewWhiteSpace, 'nowrap')
+
       const bubbleLayout = await page.evaluate(() => {
         const read = (selector) => {
           const row = document.querySelector(selector)
