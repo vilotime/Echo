@@ -39,7 +39,7 @@
     }
 
     element.innerHTML =
-      '<header class="page-head">' +
+      '<header class="page-head page-head--compact">' +
       '  <div>' +
       '    <p class="eyebrow">SETTINGS · 连接与数据</p>' +
       '    <h1>设置</h1>' +
@@ -88,7 +88,6 @@
       Echo.icon('eye', 18) +
       '        </button>' +
       '      </span>' +
-      '      <span class="hint">留空保存表示保持已有 Key 不变。Key 只会以加密（或受限平台下的明文兜底）形式保存在本机。</span>' +
       '    </label>' +
       '    <div class="form-grid">' +
       '      <label class="field">' +
@@ -126,11 +125,11 @@
       '      <ul class="info-list">' +
       '        <li>' +
       Echo.icon('lock', 16) +
-      '<span>智能体、身份与人物设定、聊天语料与设置保存在本机应用数据目录。</span>' +
+      '<span>智能体、身份与人物设定、聊天语料、创作灵感草稿与历史记录、设置保存在本机应用数据目录。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('upload', 16) +
-      '<span>对话时，身份与人物设定、相关语料和近期消息会发送到当前配置的 DeepSeek API。</span>' +
+      '<span>对话或续写时，身份与人物设定、相关语料、近期消息，以及创作灵感中的前文概要和小说提纲、已生成的续写内容会发送到当前配置的 DeepSeek API。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('sparkles', 16) +
@@ -138,7 +137,7 @@
       '        </li>' +
       '        <li>' +
       Echo.icon('chat', 16) +
-      '<span>单人话题和双人场次保存在本机 history 目录，每个记录单独一个文件，消息条数不设上限。</span>' +
+      '<span>单人话题和双人场次保存在本机 history 目录，每个记录单独一个文件；创作灵感草稿保存在本机 inspiration.json。</span>' +
       '        </li>' +
       '        <li>' +
       Echo.icon('shield', 16) +
@@ -160,7 +159,7 @@
       '      <button class="btn btn-ghost btn-small" type="button" id="settings-open-dir">' +
       Echo.icon('folder', 15) +
       '打开数据目录</button>' +
-      '      <p class="hint">agents.json、settings.json、secrets.json，以及 history/index.json 和 history/threads/ 都在这里。删除前请先退出应用并备份。</p>' +
+      '      <p class="hint">agents.json、settings.json、secrets.json、inspiration.json，以及 history/index.json 和 history/threads/ 都在这里。删除前请先退出应用并备份。</p>' +
       '    </section>' +
       '  </div>' +
       '</div>'

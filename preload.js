@@ -22,6 +22,9 @@ const CHANNELS = {
   settingsSave: 'echo:settings:save',
   settingsTheme: 'echo:settings:theme',
   settingsTest: 'echo:settings:test',
+  inspirationGet: 'echo:inspiration:get',
+  inspirationSave: 'echo:inspiration:save',
+  inspirationExportMarkdown: 'echo:inspiration:export-markdown',
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
@@ -121,6 +124,12 @@ const api = {
     save: (input) => ipcRenderer.invoke(CHANNELS.settingsSave, input),
     theme: (theme) => ipcRenderer.invoke(CHANNELS.settingsTheme, theme),
     test: (input) => ipcRenderer.invoke(CHANNELS.settingsTest, input)
+  },
+  inspiration: {
+    get: () => ipcRenderer.invoke(CHANNELS.inspirationGet),
+    save: (input) => ipcRenderer.invoke(CHANNELS.inspirationSave, input),
+    exportMarkdown: (input) =>
+      ipcRenderer.invoke(CHANNELS.inspirationExportMarkdown, input)
   },
   ai: {
     /**

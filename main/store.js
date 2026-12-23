@@ -20,6 +20,10 @@ const AVATAR_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
 const DEFAULT_AVATAR_COLOR = '#C8553D'
 const HISTORY_VERSION = 1
+const INSPIRATION_VERSION = 1
+const MAX_INSPIRATION_PRIOR_CHARS = 500_000
+const MAX_INSPIRATION_OUTLINE_CHARS = 500_000
+const MAX_INSPIRATION_SEGMENT_CHARS = 50_000
 const THREAD_ID_RE = /^[A-Za-z0-9_-]{8,100}$/
 const MAX_THREAD_TITLE_CHARS = 60
 const AUTO_TITLE_CHARS = 32
@@ -60,6 +64,10 @@ function secretsPath() {
 
 function chatsPath() {
   return path.join(dataDir(), 'chats.json')
+}
+
+function inspirationPath() {
+  return path.join(dataDir(), 'inspiration.json')
 }
 
 function historyDir() {
@@ -372,8 +380,168 @@ function normalizeDuetMessage(value) {
   }
 }
 
+function emptyInspiration() {
+  return {
+    version: INSPIRATION_VERSION,
+    historyId: '',
+    priorText: '',
+    outline: '',
+    castIds: [],
+    segments: [],
+    updatedAt: ''
+  }
+}
+
+function normalizeInspirationSegment(value, strict) {
+  if (!isRecord(value)) {
+    if (strict) throw new Error('续写草稿包含无效的段落。')
+    return null
+  }
+  const type = asText(value.type).trim()
+  if (type !== 'scene' && type !== 'narration' && type !== 'dialogue') {
+    if (strict) throw new Error('续写草稿的段落类型无效。')
+    return null
+  }
+  if (typeof value.content !== 'string' || !value.content.trim()) {
+    if (strict) throw new Error('续写草稿包含空段落。')
+    return null
+  }
+  const content = value.content.trim()
+  if (content.length > MAX_INSPIRATION_SEGMENT_CHARS) {
+    if (strict) {
+      throw new Error(
+        `续写段路过长（最多 ${MAX_INSPIRATION_SEGMENT_CHARS} 个字符）。`
+      )
+    }
+    return null
+  }
+  const now = new Date().toISOString()
+  const segment = {
+    id:
+      typeof value.id === 'string' && value.id.trim()
+        ? value.id.trim()
+        : randomUUID(),
+    type,
+    content,
+    createdAt: safeTimestamp(value.createdAt, now)
+  }
+  if (type === 'dialogue') {
+    const agentId = asText(value.agentId).trim()
+    if (!agentId) {
+      if (strict) throw new Error('角色台词缺少智能体标识。')
+      return null
+    }
+    segment.agentId = agentId
+    segment.agent = normalizeAgentSnapshot(value.agent, agentId)
+  }
+  return segment
+}
+
+async function getInspiration() {
+  const raw = await readJsonFile(inspirationPath(), null)
+  if (!isRecord(raw)) return emptyInspiration()
+  const priorText =
+    typeof raw.priorText === 'string'
+      ? raw.priorText.slice(0, MAX_INSPIRATION_PRIOR_CHARS)
+      : ''
+  const outline =
+    typeof raw.outline === 'string'
+      ? raw.outline.slice(0, MAX_INSPIRATION_OUTLINE_CHARS)
+      : ''
+  const castIds = []
+  if (Array.isArray(raw.castIds)) {
+    for (const id of raw.castIds) {
+      const text = asText(id).trim()
+      if (text && !castIds.includes(text)) castIds.push(text)
+    }
+  }
+  const segments = []
+  if (Array.isArray(raw.segments)) {
+    for (const item of raw.segments) {
+      const segment = normalizeInspirationSegment(item, false)
+      if (segment) segments.push(segment)
+    }
+  }
+  return {
+    version: INSPIRATION_VERSION,
+    historyId:
+      typeof raw.historyId === 'string' && THREAD_ID_RE.test(raw.historyId)
+        ? raw.historyId
+        : '',
+    priorText,
+    outline,
+    castIds,
+    segments,
+    updatedAt: safeTimestamp(raw.updatedAt, '')
+  }
+}
+
+async function saveInspiration(input) {
+  if (!isRecord(input)) throw new Error('创作灵感草稿格式无效。')
+  const priorText =
+    typeof input.priorText === 'string' ? input.priorText : ''
+  if (priorText.length > MAX_INSPIRATION_PRIOR_CHARS) {
+    throw new Error(
+      `前文概要过长（最多 ${MAX_INSPIRATION_PRIOR_CHARS.toLocaleString('en-US')} 个字符）。`
+    )
+  }
+  const outline = typeof input.outline === 'string' ? input.outline : ''
+  if (input.outline !== undefined && typeof input.outline !== 'string') {
+    throw new Error('小说提纲格式无效。')
+  }
+  if (outline.length > MAX_INSPIRATION_OUTLINE_CHARS) {
+    throw new Error(
+      `小说提纲过长（最多 ${MAX_INSPIRATION_OUTLINE_CHARS.toLocaleString('en-US')} 个字符）。`
+    )
+  }
+  if (input.castIds !== undefined && !Array.isArray(input.castIds)) {
+    throw new Error('登场角色列表格式无效。')
+  }
+  if (input.segments !== undefined && !Array.isArray(input.segments)) {
+    throw new Error('续写内容列表格式无效。')
+  }
+  const castIds = []
+  for (const id of input.castIds || []) {
+    const text = asText(id).trim()
+    if (text && !castIds.includes(text)) castIds.push(text)
+  }
+  const segments = (input.segments || []).map((item) =>
+    normalizeInspirationSegment(item, true)
+  )
+  const historyId =
+    input.historyId === undefined
+      ? ''
+      : typeof input.historyId === 'string' &&
+          (input.historyId === '' || THREAD_ID_RE.test(input.historyId))
+        ? input.historyId
+        : null
+  if (historyId === null) {
+    throw new Error('创作灵感的历史记录标识无效。')
+  }
+  const state = {
+    version: INSPIRATION_VERSION,
+    historyId,
+    priorText,
+    outline,
+    castIds,
+    segments,
+    updatedAt: new Date().toISOString()
+  }
+  return serialize(async () => {
+    await writeJsonFile(inspirationPath(), state)
+    return state
+  })
+}
+
 function normalizeThreadMessages(kind, messages, allowedAgentIds) {
   if (!Array.isArray(messages)) throw new Error('话题消息格式无效。')
+  if (kind === 'inspiration') {
+    return messages.map((item) => {
+      const segment = normalizeInspirationSegment(item, true)
+      if (!segment) throw new Error('创作灵感记录里包含无效的段落。')
+      return segment
+    })
+  }
   const allowed = new Set(allowedAgentIds || [])
   return messages.map((item) => {
     const message =
@@ -442,19 +610,74 @@ function duetThreadEntry(id, agents, options, messages, now) {
   }
 }
 
+function inspirationThreadTitle(priorText, messages) {
+  const fromPrior = clipInlineText(
+    typeof priorText === 'string' ? priorText.slice(0, 400) : '',
+    AUTO_TITLE_CHARS
+  )
+  if (fromPrior) return fromPrior
+  const first = messages.find((message) => message && message.content)
+  return clipInlineText(first && first.content, AUTO_TITLE_CHARS) || '创作灵感'
+}
+
+function inspirationThreadPreview(priorText, messages) {
+  if (messages.length) {
+    return clipInlineText(
+      messages[messages.length - 1].content,
+      MAX_THREAD_PREVIEW_CHARS
+    )
+  }
+  return clipInlineText(
+    typeof priorText === 'string' ? priorText.slice(-400) : '',
+    MAX_THREAD_PREVIEW_CHARS
+  )
+}
+
+function normalizeThreadCasts(value) {
+  const casts = []
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const snapshot = normalizeAgentSnapshot(
+        item,
+        asText(item && item.id).trim()
+      )
+      if (snapshot.id) casts.push(snapshot)
+    }
+  }
+  return casts
+}
+
+function inspirationThreadEntry(id, casts, priorText, messages, now) {
+  return {
+    id,
+    kind: 'inspiration',
+    title: inspirationThreadTitle(priorText, messages),
+    casts,
+    preview: inspirationThreadPreview(priorText, messages),
+    messageCount: messages.length,
+    createdAt: now,
+    updatedAt: now
+  }
+}
+
 function normalizeThreadEntry(value, now) {
   if (!isRecord(value)) return null
   const id = asText(value.id).trim()
   if (!THREAD_ID_RE.test(id)) return null
   const kind = value.kind
-  if (kind !== 'single' && kind !== 'duet') return null
+  if (kind !== 'single' && kind !== 'duet' && kind !== 'inspiration') return null
 
+  const defaultTitle =
+    kind === 'single'
+      ? '新话题'
+      : kind === 'duet'
+        ? '双人场次'
+        : '创作灵感'
   const base = {
     id,
     kind,
     title:
-      clipInlineText(value.title, MAX_THREAD_TITLE_CHARS) ||
-      (kind === 'single' ? '新话题' : '双人场次'),
+      clipInlineText(value.title, MAX_THREAD_TITLE_CHARS) || defaultTitle,
     preview: clipInlineText(value.preview, MAX_THREAD_PREVIEW_CHARS),
     messageCount:
       Number.isInteger(value.messageCount) && value.messageCount >= 0
@@ -471,6 +694,13 @@ function normalizeThreadEntry(value, now) {
       ...base,
       agentId,
       agent: normalizeAgentSnapshot(value.agent, agentId)
+    }
+  }
+
+  if (kind === 'inspiration') {
+    return {
+      ...base,
+      casts: normalizeThreadCasts(value.casts)
     }
   }
 
@@ -524,12 +754,14 @@ async function writeHistoryIndex(threads) {
   })
 }
 
-async function writeThreadFile(id, kind, messages) {
-  await writeJsonFile(historyThreadPath(id), {
+async function writeThreadFile(id, kind, messages, extra) {
+  const document = {
     version: HISTORY_VERSION,
     kind,
     messages
-  })
+  }
+  if (extra && typeof extra === 'object') Object.assign(document, extra)
+  await writeJsonFile(historyThreadPath(id), document)
 }
 
 async function readLegacyChats() {
@@ -644,6 +876,24 @@ async function getThread(id) {
     throw new Error('话题记录文件缺失或损坏。')
   }
   const messages = normalizeThreadMessages(thread.kind, document.messages)
+  if (thread.kind === 'inspiration') {
+    const priorText =
+      typeof document.priorText === 'string'
+        ? document.priorText.slice(0, MAX_INSPIRATION_PRIOR_CHARS)
+        : ''
+    const outline =
+      typeof document.outline === 'string'
+        ? document.outline.slice(0, MAX_INSPIRATION_OUTLINE_CHARS)
+        : ''
+    const castIds = []
+    if (Array.isArray(document.castIds)) {
+      for (const id of document.castIds) {
+        const text = asText(id).trim()
+        if (text && !castIds.includes(text)) castIds.push(text)
+      }
+    }
+    return { thread, messages, priorText, outline, castIds }
+  }
   return { thread, messages }
 }
 
@@ -655,6 +905,49 @@ async function resolveAgentSnapshots(agentIds) {
   const agents = await listAgents()
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   return agentIds.map((agentId) => snapshotOfAgent(byId.get(agentId), agentId))
+}
+
+function normalizeInspirationCastIds(value) {
+  const castIds = []
+  if (!Array.isArray(value)) return castIds
+  for (const item of value) {
+    const id = asText(item).trim()
+    if (id && !castIds.includes(id)) castIds.push(id)
+  }
+  return castIds
+}
+
+function normalizeInspirationOutline(value, fallback) {
+  const outline =
+    value === undefined
+      ? typeof fallback === 'string'
+        ? fallback.slice(0, MAX_INSPIRATION_OUTLINE_CHARS)
+        : ''
+      : value
+  if (typeof outline !== 'string') {
+    throw new Error('小说提纲格式无效。')
+  }
+  if (outline.length > MAX_INSPIRATION_OUTLINE_CHARS) {
+    throw new Error(
+      `小说提纲过长（最多 ${MAX_INSPIRATION_OUTLINE_CHARS.toLocaleString('en-US')} 个字符）。`
+    )
+  }
+  return outline
+}
+
+async function resolveInspirationCasts(castIds, previousCasts) {
+  const agents = await listAgents()
+  const byId = new Map(agents.map((agent) => [agent.id, agent]))
+  const previous = new Map()
+  for (const cast of previousCasts || []) {
+    if (cast && cast.id) previous.set(cast.id, cast)
+  }
+  return castIds.map((agentId) => {
+    const live = byId.get(agentId)
+    if (live) return snapshotOfAgent(live, agentId)
+    const old = previous.get(agentId)
+    return old ? normalizeAgentSnapshot(old, agentId) : snapshotOfAgent(null, agentId)
+  })
 }
 
 /**
@@ -674,10 +967,11 @@ async function saveThread(id, payload) {
     const existing = index >= 0 ? threads[index] : null
     let entry
     let messages
+    let documentExtra = null
 
     if (!existing) {
       const kind = payload.kind
-      if (kind !== 'single' && kind !== 'duet') {
+      if (kind !== 'single' && kind !== 'duet' && kind !== 'inspiration') {
         throw new Error('话题类型无效。')
       }
 
@@ -688,7 +982,7 @@ async function saveThread(id, payload) {
         if (!messages.length) throw new Error('话题中还没有消息。')
         const [agent] = await resolveAgentSnapshots([agentId])
         entry = singleThreadEntry(id, agent, messages, now)
-      } else {
+      } else if (kind === 'duet') {
         const agentIds = Array.isArray(payload.agentIds)
           ? payload.agentIds.map((item) => asText(item).trim()).filter(Boolean)
           : []
@@ -720,57 +1014,122 @@ async function saveThread(id, payload) {
           messages,
           now
         )
+      } else {
+        messages = normalizeThreadMessages('inspiration', payload.messages)
+        const priorText =
+          payload.priorText === undefined ? '' : payload.priorText
+        if (typeof priorText !== 'string') {
+          throw new Error('前文概要格式无效。')
+        }
+        if (priorText.length > MAX_INSPIRATION_PRIOR_CHARS) {
+          throw new Error(
+            `前文概要过长（最多 ${MAX_INSPIRATION_PRIOR_CHARS.toLocaleString('en-US')} 个字符）。`
+          )
+        }
+        const outline = normalizeInspirationOutline(payload.outline)
+        const castIds = normalizeInspirationCastIds(payload.castIds)
+        const casts = await resolveInspirationCasts(castIds, [])
+        entry = inspirationThreadEntry(id, casts, priorText, messages, now)
+        documentExtra = { priorText, outline, castIds }
       }
     } else {
       if (payload.kind && payload.kind !== existing.kind) {
         throw new Error('话题类型不能修改。')
       }
-      messages = normalizeThreadMessages(
-        existing.kind,
-        payload.messages,
-        existing.kind === 'duet'
-          ? existing.agents.map((agent) => agent.id)
-          : undefined
-      )
-      entry = {
-        ...existing,
-        preview: threadPreview(messages),
-        messageCount: messages.length,
-        updatedAt: messages.length
-          ? messages[messages.length - 1].createdAt
-          : existing.updatedAt
-      }
+      if (existing.kind === 'inspiration') {
+        messages = normalizeThreadMessages('inspiration', payload.messages)
+        const needsOld =
+          payload.priorText === undefined ||
+          payload.outline === undefined ||
+          payload.castIds === undefined
+        const oldDocument = needsOld
+          ? await readJsonFile(historyThreadPath(id), null)
+          : null
+        const priorText =
+          payload.priorText === undefined
+            ? oldDocument && typeof oldDocument.priorText === 'string'
+              ? oldDocument.priorText.slice(0, MAX_INSPIRATION_PRIOR_CHARS)
+              : ''
+            : payload.priorText
+        if (typeof priorText !== 'string') {
+          throw new Error('前文概要格式无效。')
+        }
+        if (priorText.length > MAX_INSPIRATION_PRIOR_CHARS) {
+          throw new Error(
+            `前文概要过长（最多 ${MAX_INSPIRATION_PRIOR_CHARS.toLocaleString('en-US')} 个字符）。`
+          )
+        }
+        const outline = normalizeInspirationOutline(
+          payload.outline,
+          oldDocument && oldDocument.outline
+        )
+        if (payload.castIds !== undefined && !Array.isArray(payload.castIds)) {
+          throw new Error('登场角色列表格式无效。')
+        }
+        const castIds =
+          payload.castIds === undefined
+            ? oldDocument && Array.isArray(oldDocument.castIds)
+              ? normalizeInspirationCastIds(oldDocument.castIds)
+              : []
+            : normalizeInspirationCastIds(payload.castIds)
+        const casts = await resolveInspirationCasts(castIds, existing.casts)
+        entry = {
+          ...existing,
+          title: inspirationThreadTitle(priorText, messages),
+          casts,
+          preview: inspirationThreadPreview(priorText, messages),
+          messageCount: messages.length,
+          updatedAt: now
+        }
+        documentExtra = { priorText, outline, castIds }
+      } else {
+        messages = normalizeThreadMessages(
+          existing.kind,
+          payload.messages,
+          existing.kind === 'duet'
+            ? existing.agents.map((agent) => agent.id)
+            : undefined
+        )
+        entry = {
+          ...existing,
+          preview: threadPreview(messages),
+          messageCount: messages.length,
+          updatedAt: messages.length
+            ? messages[messages.length - 1].createdAt
+            : existing.updatedAt
+        }
 
-      if (existing.kind === 'duet') {
-        if (payload.status !== undefined) {
-          if (!DUET_STATUSES.has(payload.status)) {
-            throw new Error('场次状态无效。')
+        if (existing.kind === 'duet') {
+          if (payload.status !== undefined) {
+            if (!DUET_STATUSES.has(payload.status)) {
+              throw new Error('场次状态无效。')
+            }
+            entry.status = payload.status
           }
-          entry.status = payload.status
-        }
-        if (payload.finishReason !== undefined) {
-          if (
-            payload.finishReason !== null &&
-            !DUET_FINISH_REASONS.has(payload.finishReason)
-          ) {
-            throw new Error('场次结束原因无效。')
+          if (payload.finishReason !== undefined) {
+            if (
+              payload.finishReason !== null &&
+              !DUET_FINISH_REASONS.has(payload.finishReason)
+            ) {
+              throw new Error('场次结束原因无效。')
+            }
+            entry.finishReason = payload.finishReason
           }
-          entry.finishReason = payload.finishReason
+          if (payload.endedAt !== undefined) {
+            entry.endedAt = payload.endedAt
+              ? safeTimestamp(payload.endedAt, now)
+              : null
+          }
+          if (payload.error !== undefined) {
+            entry.error = asText(payload.error).slice(0, 1000)
+          }
+          if (payload.status === 'done' && !entry.endedAt) entry.endedAt = now
+          if (!messages.length && entry.endedAt) entry.updatedAt = entry.endedAt
         }
-        if (payload.endedAt !== undefined) {
-          entry.endedAt = payload.endedAt
-            ? safeTimestamp(payload.endedAt, now)
-            : null
-        }
-        if (payload.error !== undefined) {
-          entry.error = asText(payload.error).slice(0, 1000)
-        }
-        if (payload.status === 'done' && !entry.endedAt) entry.endedAt = now
-        if (!messages.length && entry.endedAt) entry.updatedAt = entry.endedAt
       }
     }
 
-    await writeThreadFile(id, entry.kind, messages)
+    await writeThreadFile(id, entry.kind, messages, documentExtra)
     if (index >= 0) threads[index] = entry
     else threads.push(entry)
     await writeHistoryIndex(threads)
@@ -1099,6 +1458,8 @@ module.exports = {
   autoTitleThread,
   singleThreadFallbackTitle: singleThreadTitle,
   deleteThread,
+  getInspiration,
+  saveInspiration,
   exportAgentDocument,
   importAgentText,
   getApiKey,

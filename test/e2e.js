@@ -161,6 +161,12 @@ async function main() {
         hasEcho: Boolean(window.echo),
         echoKeys: Object.keys(window.echo || {}),
         agentApi: Object.keys((window.echo && window.echo.agents) || {}),
+        inspirationApi: Object.keys(
+          (window.echo && window.echo.inspiration) || {}
+        ),
+        navLabels: Array.from(
+          document.querySelectorAll('.nav-item .nav-label')
+        ).map((node) => node.textContent.trim()),
         requireType: typeof require,
         processType: typeof process,
         fatalHidden: document.getElementById('fatal-root').hidden,
@@ -212,13 +218,32 @@ async function main() {
         assert.ok(info.windowDrag.height >= 28)
       }
       assert.equal(info.hasEcho, true)
-      assert.deepEqual(info.echoKeys.sort(), ['agents', 'ai', 'app', 'history', 'settings'])
+      assert.deepEqual(info.echoKeys.sort(), [
+        'agents',
+        'ai',
+        'app',
+        'history',
+        'inspiration',
+        'settings'
+      ])
       assert.deepEqual(info.agentApi.sort(), ['exportFile', 'importFile', 'list', 'remove', 'save'])
+      assert.deepEqual(info.inspirationApi.sort(), [
+        'exportMarkdown',
+        'get',
+        'save'
+      ])
+      assert.deepEqual(info.navLabels, [
+        '单人对话',
+        '双人剧场',
+        '创作灵感',
+        '智能体库',
+        '设置'
+      ])
       assert.equal(info.requireType, 'undefined')
       assert.equal(info.processType, 'undefined')
       assert.equal(info.fatalHidden, true)
       assert.equal(info.loadingHidden, true)
-      assert.equal(info.navCount, 4)
+      assert.equal(info.navCount, 5)
       assert.match(info.apiPill, /等待配置 API Key/)
       assert.equal(info.titleAttrs, 0, '界面不应再使用原生 title 悬浮提示')
       assert.equal(info.themePreference, 'system')
@@ -468,7 +493,21 @@ async function main() {
           ).map((option) => option.value),
           hasDatalist: Boolean(document.getElementById('settings-models')),
           keyBadge: document.getElementById('settings-key-badge').textContent,
-          version: document.getElementById('settings-version').textContent
+          version: document.getElementById('settings-version').textContent,
+          hintsSelectable: Array.from(
+            document.querySelectorAll('#settings-form .hint')
+          ).every((node) => getComputedStyle(node).userSelect === 'text'),
+          textUsesDefaultCursor: Array.from(
+            document.querySelectorAll(
+              '.page-head h1, .page-desc, .page--settings .hint, .key-status p, .info-list li > span'
+            )
+          ).every((node) => getComputedStyle(node).cursor === 'default'),
+          editableUsesTextCursor:
+            getComputedStyle(document.getElementById('settings-base-url'))
+              .cursor === 'text',
+          hasDeletedKeyHint: document
+            .getElementById('settings-form')
+            .textContent.includes('留空保存表示保持已有 Key 不变')
         }
       })
       assert.equal(path.resolve(initial.dataDir), path.resolve(dataDir))
@@ -482,8 +521,8 @@ async function main() {
       assert.equal(initial.hasDatalist, false, '模型不应再是可自由输入的输入框')
       assert.equal(initial.keyBadge, '待配置')
       assert.ok(
-        initial.appearanceHeight <= 170,
-        '外观栏应保持紧凑，不能被下方卡片高度拉伸'
+        initial.appearanceHeight >= 135 && initial.appearanceHeight <= 150,
+        '外观卡片应保持固定高度（约 140px），不能被右列拉伸'
       )
       assert.ok(
         Math.abs(initial.appearanceWidth - initial.settingsPanelWidth) <= 1,
@@ -502,6 +541,26 @@ async function main() {
         '设置页左右两列的卡片底部应对齐'
       )
       assert.ok(initial.version)
+      assert.equal(
+        initial.hintsSelectable,
+        true,
+        '设置项里的小字应可选中'
+      )
+      assert.equal(
+        initial.textUsesDefaultCursor,
+        true,
+        '页面大标题和说明小字应统一使用默认箭头鼠标'
+      )
+      assert.equal(
+        initial.editableUsesTextCursor,
+        true,
+        '可编辑输入框应保留文本编辑光标'
+      )
+      assert.equal(
+        initial.hasDeletedKeyHint,
+        false,
+        'API Key 字段的旧提示应已删除'
+      )
 
       await page.fill('#settings-base-url', '')
       await page.evaluate(() => {
@@ -1232,6 +1291,7 @@ async function main() {
           const row = document.querySelector(selector)
           const avatar = row.querySelector('.avatar')
           const bubble = row.querySelector('.bubble')
+          const body = row.querySelector('.msg__body')
           const avatarBox = avatar.getBoundingClientRect()
           const bubbleBox = bubble.getBoundingClientRect()
           const style = getComputedStyle(bubble)
@@ -1239,6 +1299,8 @@ async function main() {
             avatarTop: avatarBox.top,
             bubbleTop: bubbleBox.top,
             shadow: style.boxShadow,
+            cursor: style.cursor,
+            bodyCursor: getComputedStyle(body).cursor,
             radii: [
               style.borderTopLeftRadius,
               style.borderTopRightRadius,
@@ -1258,6 +1320,16 @@ async function main() {
           '头像应位于气泡上方（头像顶部对齐消息顶部）'
         )
         assert.equal(bubbleLayout[side].shadow, 'none', '聊天框不要阴影')
+        assert.equal(
+          bubbleLayout[side].cursor,
+          'text',
+          '聊天对话气泡应保留 I 型文本光标'
+        )
+        assert.equal(
+          bubbleLayout[side].bodyCursor,
+          'text',
+          '聊天消息的名字、时间和气泡应保留 I 型文本光标'
+        )
         for (const radius of bubbleLayout[side].radii) {
           assert.equal(radius, '14px', '消息气泡圆角应与页面按钮统一，不带小尾巴')
         }
@@ -1895,6 +1967,7 @@ async function main() {
         Array.from(document.querySelectorAll('.duet-line')).map((line) => {
           const avatar = line.querySelector('.duet-line__avatar .avatar')
           const bubble = line.querySelector('.bubble')
+          const body = line.querySelector('.duet-line__body')
           const avatarBox = avatar.getBoundingClientRect()
           const bubbleBox = bubble.getBoundingClientRect()
           const style = getComputedStyle(bubble)
@@ -1902,6 +1975,8 @@ async function main() {
             avatarTop: avatarBox.top,
             bubbleTop: bubbleBox.top,
             shadow: style.boxShadow,
+            cursor: style.cursor,
+            bodyCursor: getComputedStyle(body).cursor,
             radii: [
               style.borderTopLeftRadius,
               style.borderTopRightRadius,
@@ -1913,6 +1988,16 @@ async function main() {
       )
       assert.ok(duetBubbleLayout.length >= 3)
       for (const line of duetBubbleLayout) {
+        assert.equal(
+          line.cursor,
+          'text',
+          '双人剧场对话气泡应保留 I 型文本光标'
+        )
+        assert.equal(
+          line.bodyCursor,
+          'text',
+          '双人剧场消息的名字、时间和气泡应保留 I 型文本光标'
+        )
         assert.ok(
           line.avatarTop < line.bubbleTop,
           '双人剧场的头像也应位于气泡上方'
@@ -2057,6 +2142,35 @@ async function main() {
             .length >= 2,
         '第二场双人场次保存'
       )
+
+      await page.click('#duet-history-open')
+      await page.waitForSelector('.history-modal')
+      const historyItemsBefore = await page.locator('.history-item').count()
+      assert.ok(historyItemsBefore >= 2)
+      await page.evaluate(() => {
+        window.__duetHistoryModal = document.querySelector('.history-modal')
+      })
+      await page.locator('.history-item__delete').first().click()
+      await page.waitForFunction(
+        (expected) => {
+          const modal = document.querySelector('.history-modal')
+          return Boolean(
+            modal &&
+              modal === window.__duetHistoryModal &&
+              modal.isConnected &&
+              document.querySelectorAll('.history-item').length === expected
+          )
+        },
+        historyItemsBefore - 1,
+        { timeout: 10000 }
+      )
+      assert.equal(
+        await page.locator('.history-modal').count(),
+        1,
+        '删除历史场次后应保留原弹窗，不应关闭再重新弹窗'
+      )
+      await page.click('.history-modal [data-history-close]')
+      await page.waitForSelector('.history-modal', { state: 'detached' })
     })
 
     await step('单人对话：短回复的智能体气泡随内容收缩', async () => {
@@ -2383,6 +2497,34 @@ async function main() {
       await page.click('[data-nav="chat"]')
       await page.waitForSelector('.page--chat')
       await atScrollBottom()
+    })
+
+    await step('页面标题字号统一', async () => {
+      const pages = [
+        ['chat', '.page--chat'],
+        ['duet', '.page--duet'],
+        ['inspiration', '.page--inspiration'],
+        ['agents', '.page--agents'],
+        ['settings', '.page--settings']
+      ]
+      const sizes = {}
+      for (const [name, selector] of pages) {
+        await page.click('[data-nav="' + name + '"]')
+        await page.waitForSelector(selector)
+        sizes[name] = await page.evaluate(() => {
+          const heading = document.querySelector('.page-head h1')
+          return heading ? getComputedStyle(heading).fontSize : ''
+        })
+      }
+      assert.ok(
+        Object.values(sizes).every(Boolean),
+        '所有页面都应有主标题：' + JSON.stringify(sizes)
+      )
+      assert.equal(
+        new Set(Object.values(sizes)).size,
+        1,
+        '各页面主标题字号应一致：' + JSON.stringify(sizes)
+      )
     })
 
     await step('无页面脚本错误', async () => {

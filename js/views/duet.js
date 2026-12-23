@@ -774,8 +774,20 @@
             return
           }
           if (currentThreadId === id) currentThreadId = ''
-          closeHistoryModal()
-          await openHistoryPicker()
+          const item = button.closest('.history-item')
+          if (item) item.remove()
+          if (!overlay.querySelector('.history-item')) {
+            const body = overlay.querySelector('.history-body')
+            if (body) {
+              body.innerHTML =
+                '<div class="history-empty">还没有保存的双人场次。每次对谈结束都会自动保存到这里。</div>'
+            }
+            const closeButton = overlay.querySelector('[data-history-close]')
+            if (closeButton) closeButton.focus()
+          } else {
+            const nextItem = overlay.querySelector('.history-item__main')
+            if (nextItem) nextItem.focus()
+          }
         } catch (error) {
           button.disabled = false
           Echo.toast('删除历史场次失败：' + Echo.errorMessage(error), 'error')

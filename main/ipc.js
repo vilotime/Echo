@@ -33,6 +33,9 @@ const CHANNELS = {
   settingsSave: 'echo:settings:save',
   settingsTheme: 'echo:settings:theme',
   settingsTest: 'echo:settings:test',
+  inspirationGet: 'echo:inspiration:get',
+  inspirationSave: 'echo:inspiration:save',
+  inspirationExportMarkdown: 'echo:inspiration:export-markdown',
   aiStart: 'echo:ai:start',
   aiAbort: 'echo:ai:abort',
   aiEvent: 'echo:ai:event',
@@ -104,6 +107,49 @@ async function handleExport(event, id) {
     let filePath = result.filePath
     if (!/\.json$/i.test(filePath)) filePath += '.json'
     await fs.writeFile(filePath, JSON.stringify(document, null, 2) + '\n', 'utf8')
+    return { ok: true, filePath }
+  } catch (error) {
+    return { ok: false, error: deepseek.messageOf(error) }
+  }
+}
+
+async function handleInspirationMarkdownExport(event, input) {
+  try {
+    if (!isRecord(input) || typeof input.markdown !== 'string') {
+      throw new Error('缺少要导出的故事内容。')
+    }
+    const markdown = input.markdown
+    if (!markdown.trim()) throw new Error('没有可导出的故事内容。')
+    if (markdown.length > 2_000_000) {
+      throw new Error('故事内容过长，无法导出。')
+    }
+    const title =
+      typeof input.title === 'string' && input.title.trim()
+        ? input.title.trim()
+        : '创作灵感'
+    const suggested = `${sanitizeFilename(title)}.md`
+    let defaultPath = suggested
+    try {
+      defaultPath = path.join(app.getPath('documents'), suggested)
+    } catch {
+      // 某些受限平台没有 documents 目录，退回仅文件名。
+    }
+
+    const options = {
+      title: '导出 Markdown',
+      defaultPath,
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation']
+    }
+    const owner = ownerWindowOf(event)
+    const result = owner
+      ? await dialog.showSaveDialog(owner, options)
+      : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true }
+
+    let filePath = result.filePath
+    if (!/\.md$/i.test(filePath)) filePath += '.md'
+    await fs.writeFile(filePath, markdown, 'utf8')
     return { ok: true, filePath }
   } catch (error) {
     return { ok: false, error: deepseek.messageOf(error) }
@@ -464,6 +510,15 @@ function registerIpcHandlers() {
     return store.getSettingsView()
   })
   ipcMain.handle(CHANNELS.settingsTest, handleSettingsTest)
+
+  ipcMain.handle(CHANNELS.inspirationGet, () => store.getInspiration())
+  ipcMain.handle(CHANNELS.inspirationSave, (_event, input) =>
+    store.saveInspiration(input)
+  )
+  ipcMain.handle(
+    CHANNELS.inspirationExportMarkdown,
+    handleInspirationMarkdownExport
+  )
 
   ipcMain.handle(CHANNELS.aiStart, handleAiStart)
   ipcMain.handle(CHANNELS.aiAbort, handleAiAbort)

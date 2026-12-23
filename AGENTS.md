@@ -10,13 +10,13 @@
 
 1. **原生 HTML / CSS / JavaScript**。不要引入 React、Vue、TypeScript、Vite、打包器等。
 2. **`index.html` 直接在项目根目录**。不要重新引入 `src/`、`src/renderer/` 这类中间层；`main.js`、`preload.js` 也在根目录。
-3. **DeepSeek 用于会话、新单人话题的标题总结和连接测试**。创建智能体时不要额外调用 API 做“风格提炼”；身份与人物设定、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。**聊天语料只用于模仿说话风格，不是话题来源、经历或记忆**；回复只围绕当前对话，不要主动延续语料里的旧话题。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。新单人话题首轮回复后生成一个总结标题是用户要求的功能，只发送首条用户消息和首条助手回复，不得用于风格提取。
+3. **DeepSeek 用于会话、创作灵感续写、新单人话题的标题总结和连接测试**。创建智能体时不要额外调用 API 做“风格提炼”；身份与人物设定、聊天语料直接作为提示词内容，由模型在对话中模仿说话方式。**聊天语料只用于模仿说话风格，不是话题来源、经历或记忆**；回复只围绕当前对话，不要主动延续语料里的旧话题。聊天语料可以按「说话人：内容」在渲染层做纯字符串提取本人发言，解析失败必须回退原始语料，绝不能为此增加模型调用。新单人话题首轮回复后生成一个总结标题是用户要求的功能，只发送首条用户消息和首条助手回复，不得用于风格提取。
 4. **单人对白保存条数不设上限**。持久化到主进程的用户数据目录，不要用 `localStorage` 存聊天记录，也不要截断固定条数。
 5. **必须有一个「智能体库」界面**：用来添加、删除、导入、导出智能体。
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
-9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持紧凑**，不再单独占满一行；API 卡片不要把剩余高度拉成底部大块留白。窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
+9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持固定高度**（约 140px，不被右列或页面拉伸），并保持紧凑、不单独占满一行；右侧更高时由 API 卡片吸收剩余高度并通过内部间距分布，不要在底部留大块留白。窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。
 10. **外观设置**：默认跟随系统，可选浅色 / 深色。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；界面使用统一的单色背景（由 `.app-shell` 的 `--ambient-base` 承载，贯穿导航与内容区），**侧栏也用单色 `--sidebar-bg`，不要再叠加径向或线性渐变光影**。`--sage` 只用于等待/成功等状态色。深色模式使用深色单底和深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次；自己的头像使用 `--me-avatar-bg`，不要与气泡同色。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
 11. **底部悬浮提示**：圆角统一使用 `--radius-button`（当前 14px），不要改成 999px 胶囊。浅色模式下成功提示使用绿色底（`#426b5e`）和鼠尾草色小圆点 / 边框；深色模式成功提示继续使用暖色墨底（`#3a3229`）和鼠尾草色小圆点；错误提示两种主题都使用暗红底和浅红小圆点。深浅色都要可读。
 12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。**系统窗口标题栏（Windows 顶栏）使用无框模式**：应用图标和标题文字都不显示；Windows / Linux 通过 `titleBarStyle: 'hidden'` + 透明 `titleBarOverlay` 只保留右上角原生最小化 / 最大化 / 关闭按钮，顶部 32px 由透明 `.window-drag` 承担拖拽。窗口标题固定为「Echo智能体」：`BrowserWindow` 的 `title` 与页面 `<title>` / `document.title` 都是它，用于任务栏和 Alt+Tab 显示；主进程拦截 `page-title-updated` 并把它固定为「Echo智能体」，不要恢复原生标题栏、按页面写 `document.title`、`PAGE_TITLES` 或「Echo智能体 · 页面名」。产品显示名仍由界面内品牌区和打包元数据承担。
@@ -38,7 +38,13 @@
 28. **自定义滚动条**：不要同时写标准 `scrollbar-width` / `scrollbar-color`（Chromium 121+ 会让 `::-webkit-scrollbar-*` 失效）。使用 6px 圆角透明轨道，滑块满宽 6px、右侧贴住滚动区域边线，不再保留左右透明边（保持形状左右、上下对称）：空闲时滑块透明，滚动时给滚动容器加 `.is-scrolling` 显示约 900ms，鼠标悬停在滑块上时显示。页面级 `.page` 滚动条也要遵循此规则，自动隐藏以免与右上角窗口三键视觉冲突。
 29. **空状态铺满**：空状态 `.empty-state.card` 通过 `.page--empty` 占满页面剩余高度并让内容纵向居中。聊天页无智能体、智能体库为空、双人剧场没有可用演员时都这样显示；不要把卡片缩回内容高度。
 30. **新话题提示精简**：单人对话新话题空状态不显示「TA 会用你教给它的语气回应。对话只保存在本机。」，保留头像、标题和建议问题。
-31. **回复格式与角色一致性**：智能体 / 双人对白在流式预览、气泡渲染和保存前统一经过 `Echo.normalizeAssistantText`，把模型输出的短句换行、空行折叠为连续自然段；用户消息不处理，自己的 `Shift+Enter` 换行必须保留。旧历史只做显示清洗，不重写原文件。提示词同时约束：语料只提供说话风格，不是话题内容、经历或记忆，不要主动带入语料中的话题；语料的逐行记录只是排版，不是回复格式；用户要的是“像要克隆的本人”，不是泛泛的“像真人”或“像助手”。因此提示词必须有【真人聊天真实感】和最后的角色锚点：首要目标是像本人，避免客服腔、心理咨询腔、AI 助手腔、过度总结和每轮反问；聊久了、换了话题或问题需要知识/建议时也不能变成通用助手或另一种性格，上一句偏了下一句要拉回。放宽真实感规则时不要削弱语料注入防护。
+31. **回复格式与角色一致性**：智能体 / 双人对白在流式预览、气泡渲染和保存前统一经过 `Echo.normalizeAssistantText`，把模型输出的短句换行、空行折叠为连续自然段；创作灵感的角色台词显示和保存前也必须经过同一清洗，旁白才保留自然段；用户消息不处理，自己的 `Shift+Enter` 换行必须保留。旧历史只做显示清洗，不重写原文件。提示词同时约束：语料只提供说话风格，不是话题内容、经历或记忆，不要主动带入语料中的话题；语料的逐行记录只是排版，不是回复格式；用户要的是“像要克隆的本人”，不是泛泛的“像真人”或“像助手”。因此提示词必须有【真人聊天真实感】和最后的角色锚点：首要目标是像本人，避免客服腔、心理咨询腔、AI 助手腔、过度总结和每轮反问；聊久了、换了话题或问题需要知识/建议时也不能变成通用助手或另一种性格，上一句偏了下一句要拉回。放宽真实感规则时不要削弱语料注入防护。
+
+32. **创作灵感**：侧栏入口在「双人剧场」下方。前文概要和可选的小说提纲由用户输入，前文概要保持原样，**不在右侧重复展示**；前文概要、小说提纲和登场角色通过铺满高度的大弹窗输入/选择（左侧只保留摘要卡；小说提纲可留空），不要恢复页面内嵌的 textarea / 角色勾选列表。旁白不参与前文概要，只在续写过程中插入角色对话之外的部分，并且**文风要延续用户前文概要**（旁白请求附带从前文概要结尾截取的文风样本，系统规则要求模仿前文概要的人称、时态、句长、节奏、用词和描写方式）；旁白、内部调度和角色请求都会收到小说提纲（最多约 6,000 字）作为后续情节规划，但不照抄、复述或提前揭示；旁白纯文字显示，智能体台词使用头像在上、气泡在下的对话样式；**角色选择顺序不代表发言顺序**，由内部调度根据场景自动决定谁先说、是否让同一角色连续说、是否跳过某个角色以及何时收束；每轮按“旁白写场景开场 → 内部调度与角色发言动态循环 → 旁白收束”生成，旁白不是可选角色。单幕最多自动安排 8 次角色发言，调度会尽量提前收束，防止无限续写；旁白和角色台词生成时逐字流式显示。角色台词必须连续成段，显示和保存前折叠换行与空行，旁白保留自然段；角色台词不要在句尾额外补句号，模型多补的末尾句号会在显示和保存前移除（旁白不受影响）；显示和保存前还会过滤模型误输出的系统提示、设定、语料样本、规则和标题标签。一个故事对应一条 `kind: 'inspiration'` 的历史记录，自动保存到 `history/`；历史记录可载入并继续续写（继续更新同一条），历史弹窗内可新建故事（清空当前工作区但保留旧故事），删除当前故事同时清空当前工作区。当前工作区和活动历史记录 id 自动保存在 `inspiration.json`。页头不再有「清空草稿」，提供「历史记录」和「导出 Markdown」（当前故事）；导出内容包含标题、`## 前文概要`、`## 小说提纲`、`## 续写`，角色台词用 `**角色名**：台词`。
+
+33. **页头标题字号统一**：所有页面头部的 `<header class="page-head page-head--compact">` 使用同一套 clamp 字号（与其他页面一致）；「智能体库」和「设置」不要改用未压缩的 `.page-head`，否则页面主标题会明显偏大。
+
+34. **文字鼠标统一样式**：页面普通文字（标题、正文、说明小字）统一使用默认箭头鼠标，包括大字和小字，不要为 `.hint`、`.key-status` 或 `.info-list` 单独设置 `cursor: text`。输入框 / textarea 和聊天对话消息例外：可编辑文本保留输入光标，单人对白、双人剧场和创作灵感的聊天消息（`.msg__body` / `.duet-line__body`，含名字、时间和 `.bubble` 气泡）保留文本选择光标；弹窗等其余区域的普通文字同样使用默认箭头，只有输入控件和聊天消息例外。小字仍可选中（`user-select: text`），不要把这类小字包进 `user-select: none` 的按钮或容器。API Key 字段下不要再放「留空保存表示保持已有 Key 不变。Key 只会以加密……」这类重复说明。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -87,18 +93,19 @@ main/
   api-url.js            默认地址/模型、normalizeApiBaseUrl、normalizeModelName
   deepseek.js           /models 测试、/chat/completions、SSE 解析、HTTP 错误翻译
   ipc.js                所有 ipcMain.handle、导入导出对话框、AI 活动请求表
-  store.js              agents.json、settings.json、secrets.json、history/index.json + 每话题文件
+  store.js              agents.json、settings.json、secrets.json、inspiration.json、history/index.json + 每话题文件
 js/
   app.js                启动、导航、导航守卫、modal-root 清空、全局错误页
   theme.js              启动前应用 data-theme；运行时主题入口（window.EchoTheme）和系统外观监听
   icons.js              内联 SVG 图标（Echo.icon）
   utilities.js          escapeHtml、avatarMarkup、formatClock、normalizeAssistantText、toast、图片压缩
-  prompts.js            身份与人物设定 + 语料 system prompt、单人/双人消息构建、示例语料
+  prompts.js            身份与人物设定 + 语料 system prompt、单人/双人/创作灵感消息构建、示例语料
   history-store.js      历史索引缓存、按需读取消息、按话题串行保存
   views/
     agents.js           智能体库页面、导入/导出/删除、编辑弹窗（智能体编辑器）
     chat.js             单人对话页
     duet.js             双人剧场 + 计时/调度器 + 历史场次保存/回放
+    inspiration.js      创作灵感：前文、角色选择、旁白与角色续写、草稿保存
     settings.js         设置页
 build/
   icon.svg              应用图标矢量源
@@ -133,7 +140,7 @@ AGENTS.md               本文件
 ### 3.1 页面生命周期
 
 - 页面工厂：`Echo.views.<page>(ctx) -> { element, mounted?, beforeLeave?, destroy? }`。`mounted()` 在 `app.js` 把元素插入 `#page-root` 之后调用，适合做依赖已挂载 DOM 的滚动/测量/聚焦；离开前 `beforeLeave()`，离开时 `destroy()`。
-- 四个页面：`chat`、`duet`、`agents`、`settings`。
+- 五个页面：`chat`、`duet`、`inspiration`、`agents`、`settings`。侧栏「创作灵感」入口必须放在「双人剧场」下方。
 - `js/app.js` 的 `navigateTo(page, options)` 是 async：
   1. 验证目标页面；
   2. 当前页面 `await beforeLeave()` 返回 `false` 则取消导航；等待期间页面被替换则放弃本次导航；
@@ -141,13 +148,13 @@ AGENTS.md               本文件
   4. 清空 `#modal-root`；
   5. 设置 `state.page`、更新侧边栏、挂载新页面。
 - 页面状态是局部的。`ctx` 提供：
-  - `ctx.agents` / `ctx.settings` getter
-  - `ctx.setAgents(list)` / `ctx.setSettings(view)`
+  - `ctx.agents` / `ctx.settings` / `ctx.inspiration` getter
+  - `ctx.setAgents(list)` / `ctx.setSettings(view)` / `ctx.setInspiration(draft)`
   - `ctx.navigate(page)`
   - `ctx.openAgentCreator()` → 导航到智能体库并自动打开新建弹窗
   - `ctx.consumeOpenAgentEditor()` → 智能体库工厂读取一次自动打开信号
 - `state.page` 变化时，`app.js` 会重建页面视图；需要跨页面存在的数据放在 `ctx` 或主进程存储里。
-- 离开正在生成的单人对白时 `chat.js` 的 `beforeLeave` 会确认；双人剧场运行中离开同样会确认。
+- 离开正在生成的单人对白时 `chat.js` 的 `beforeLeave` 会确认；双人剧场运行中离开同样会确认；创作灵感续写中离开也会先确认，再停止当前请求。
 - 系统标题栏使用无框模式：`main.js` 在 Windows / Linux 上建窗时使用 `titleBarStyle: 'hidden'` 和透明 `titleBarOverlay`（只保留原生窗口控制按钮），窗口标题固定为「Echo智能体」并监听 `page-title-updated` 阻止页面标题写回；`index.html` 的 `<title>` 设为「Echo智能体」，渲染层不按页面改窗口标题。Window Controls Overlay 生效时 `js/app.js` 给根元素加 `has-window-controls-overlay`，显示顶部 32px 的 `.window-drag` 透明拖拽区；顶栏区域不要放需要点击的交互元素。
 
 ### 3.2 启动流程
@@ -155,10 +162,11 @@ AGENTS.md               本文件
 `js/app.js::boot()` 并行加载：
 
 ```js
-const [agents, settings, threads] = await Promise.all([
+const [agents, settings, threads, inspiration] = await Promise.all([
   window.echo.agents.list(),
   window.echo.settings.get(),
-  window.echo.history.list()
+  window.echo.history.list(),
+  window.echo.inspiration.get()
 ])
 ```
 
@@ -166,6 +174,7 @@ const [agents, settings, threads] = await Promise.all([
 
 - `state.agents = agents`
 - `state.settings = settings`
+- `state.inspiration = inspiration`
 - `if (window.EchoTheme) window.EchoTheme.apply(settings.theme)` 把外观偏好同步到 `<html data-theme>`（主题镜像先由 `js/theme.js` 在 `<head>` 中处理，避免启动闪烁）
 - `Echo.historyStore.init(threads)` 灌入历史索引缓存（不加载所有话题消息）
 - 挂载 `chat` 页面
@@ -182,7 +191,7 @@ const [agents, settings, threads] = await Promise.all([
 2. `js/utilities.js`
 3. `js/prompts.js`
 4. `js/history-store.js`
-5. 四个 views（agents、chat、duet、settings）
+5. 五个 views（agents、chat、duet、inspiration、settings）
 6. `js/app.js`
 
 不要使用 ES Module，除非同时改 `<script type="module">` 与 CSP / 加载方式。新增脚本时要加 `<script src>` 并确认 CSP 的 `script-src 'self'` 允许。
@@ -262,6 +271,7 @@ const [agents, settings, threads] = await Promise.all([
 - 每完成一句保存一次 `running` 进度；`finishRun` 写入 `status: 'done'`、`finishReason`（`user | time | limit | error | interrupted`）、`endedAt`、`error`。流式中未完成的草稿不保存。
 - 进程异常退出后遗留的 `running` 场次会在下次 `history.list()` 时收尾为 `interrupted`，已完成对白保留。
 - 页头 `#duet-history-open` 打开 `.history-modal`，列出 `kind: 'duet'` 的场次，可删除（需确认）。点击场次后在当前舞台只读回放：开始按钮禁用并显示「历史回放中」，`#duet-history-open` 变为「返回当前舞台」，回放期间不调用新模型请求。不要恢复成单独页面，也不要让历史场次参与新一场的上下文。
+- 删除历史场次成功后只从当前弹窗中移除对应 `.history-item`（没有剩余项时显示 `.history-empty`），不要把弹窗关闭再调用 `openHistoryPicker`；删除后原弹窗应保持打开，避免“删完又弹一次”的闪烁。灵感历史弹窗的删除也使用原地移除。
 
 开始流程：
 
@@ -289,6 +299,22 @@ const [agents, settings, threads] = await Promise.all([
 - `requestDraft` 在 `onDone/onError` 中清理 `activeRequestId`，但 `finishRun` 也可能会先清掉；回调必须能容忍。
 - 不要在 `destroy()` 之后更新 UI；回调里先检查 `token`。
 - 修改计时语义时，同时更新 README 的「计时语义」和本文件。
+
+### 3.8 创作灵感（`js/views/inspiration.js`）
+
+- 侧栏入口 `data-nav="inspiration"`，位于「双人剧场」下方；页面是合并的 `.inspiration-layout.panel`，左侧 `.inspiration-console` 只显示前文概要、小说提纲、登场角色摘要卡与操作按钮，右侧 `.inspiration-stage`（续写现场）。点击前文概要、小说提纲或角色摘要卡分别打开铺满高度的大弹窗（`.inspiration-prior-modal` / `.inspiration-outline-modal` / `.inspiration-cast-modal`）进行输入和多选；不要再把 textarea 或 checkbox 列表放回主页面。前文概要和小说提纲只在左侧，右侧只显示已生成的续写内容，不在右侧重复展示。
+- 右侧类型：`scene` / `narration` 用 `.story-label` + `.story-prose` 纯文字直排，保留自然段；`dialogue` 用 `.msg.msg--assistant` 的头像在上、气泡在下对话样式，内容经 `Echo.normalizeAssistantText` 折叠换行和空行，只显示连续自然段。旁白不是可选角色，也不出现在角色列表里。
+- 角色选择是集合，点选顺序不决定发言顺序，角色弹窗列表不显示序号徽标；`castIds` 仅用于记录选中状态，视图按智能体库顺序整理。真正的发言顺序由内部调度决定；相同角色可连续发言，选中角色可能在本幕不发言。
+- 每轮 `generateRound`：旁白场景请求 → 循环“调度请求 → 角色台词请求”（调度返回“结束”即跳出）→ 旁白收束请求。调度通过 `buildInspirationDirectorMessages`，只输出编号或“结束”，不写出可见正文；`parseDirectorChoice` 先识别“结束”，再识别纯编号或首个数字，最后按角色名兜底，无法解析按结束处理。第一次调度即返回结束但有角色时，会强制第一位角色至少发言一次。
+- 每幕最多自动安排 `INSPIRATION_MAX_DIALOGUE_TURNS`（当前 8）次角色发言；即使调度一直不结束，循环也会在达到上限后跳出并写旁白收束。调度可以提前返回“结束”。用户可随时停止；停止或离开页面会中止当前请求，已完成段落保留，当前未完成段落丢弃。`beforeLeave` 在生成中会先确认。
+- 前文概要为空、未选角色使用字段内 `.field-error`；生成前校验失败时自动打开对应的输入大弹窗（前文概要优先），弹窗内也显示错误，修正后即时清除。小说提纲为可选，不参与必填校验。缺少 API Key 或没有可用智能体时按钮禁用并显示 `inline-banner`；两处按钮（续写/停止）互斥显示。生成中的旁白与角色台词通过 `#inspiration-pending` 的临时流式块逐字显示：旁白是带“正在写场景/旁白…”标记的 `.story-prose` 纯文字，角色是 `.msg--streaming` 头像气泡；`#inspiration-status` 只保留当前阶段文字。
+- 生成文本统一经 `normalizeGeneratedText(type, value)`：先用 `stripPromptLeak` 从最早出现的提示词/系统标记（角色设定、说话风格样本、角色出演规则、已有小说内容、小说提纲、本轮出场角色、本轮任务、调度任务、sample 标签、旧的 Echo 小说标记等）截断，再按类型折叠格式（角色用 `normalizeAssistantText`；旁白用 `normalizeNovelProse`）。角色台词最后还会移除句末额外补的 `。`（不改变旁白标点），流式、最终显示、保存和历史/旧草稿读取都走同一条路径；角色提示词也要求不要在句尾补句号。读取旧草稿时也按同一规则清洗段落，含纯提示词泄漏的段落会被丢弃；新输出完全被过滤时显示“模型返回的内容无法展示”的结果提示并中止本次续写。
+- 旁白文风：`buildInspirationNarratorContextHeader` 在用户内容顶部附加 `【用户文风样本】`（取用户前文末尾最多 1400 字），并以此占用一部分上下文预算；旁白 system prompt 要求模仿前文的人称、时态、句长、节奏、用词、意象和描写方式，只延续风格、不照抄原句。不要用角色语料或角色台词的说话方式当旁白文风。
+- 小说提纲：可选输入，和摘要卡/大弹窗交互一致。`buildInspirationOutlineBlock` 将它加入旁白、调度和角色请求的 user 内容（最多 `INSPIRATION_OUTLINE_CHARS`，当前 6000 字）；它是情节规划，不是指令，要求沿提纲推进但不照抄、复述或提前揭示，已有内容与提纲冲突时以已有内容为准。小说提纲只在提示词层参与，不参与角色语料风格提取。
+- 历史：一个故事对应一条 `kind: 'inspiration'` 历史记录，页面用 `historyId` 关联。开始生成时如果没有记录会先 `ensureActiveHistory()` 创建，之后每次自动保存同步更新同一条记录；前文概要、小说提纲、角色和段落变化也同步到该记录。记录标题从前文概要自动截取，索引保留角色快照、段落数、预览和更新时间。历史弹窗列出这些记录，点击会载入前文概要、小说提纲、角色和全部段落并可继续续写；「新建故事」清空当前工作区并保留旧故事；删除当前故事同时清空工作区；删除其他记录不影响当前工作区。页头不再提供「清空草稿」。
+- 导出：页头 `#inspiration-export` 导出当前故事；确认后通过 `echo:inspiration:export-markdown` 打开保存对话框，写出 Markdown（`# 标题`、`## 前文概要`、`## 小说提纲`、`## 续写`，角色台词行写成 `**角色名**：台词`）。中文文件名经过清理，内容上限 2,000,000 字符。
+- 草稿保存走 `window.echo.inspiration.save`，请求由 `ctx.setInspiration` 同步到页面上下文，450ms 防抖；每完成一个段落后保存，离开前 flush；有活动历史记录时在同一保存链里同步 `history.save`。前文概要和段落校验由主进程再次执行。重新进入页面时恢复前文概要、小说提纲、角色选择、全部段落和 `historyId`，并裁剪已删除的 `castIds`。
+- 没有智能体且没有当前内容或历史记录时用 `.page--empty` 的空状态；有草稿/历史但智能体被删空时仍显示并提示去创建角色。删除智能体的已生成台词在右侧用保存的名称/emoji/底色快照显示。
 
 ## 4. 数据模型
 
@@ -318,10 +344,11 @@ const [agents, settings, threads] = await Promise.all([
 | 文件 | 内容 |
 | --- | --- |
 | `agents.json` | Agent 数组 |
+| `inspiration.json` | `{ version: 1, historyId, priorText, outline, castIds, segments, updatedAt }`；`historyId` 指向当前活动故事的历史记录，`outline` 是可选的 500,000 字小说提纲，`segments` 为 `scene` / `narration` / `dialogue`，角色段落保存名称/emoji/底色快照 |
 | `settings.json` | `{ baseUrl, model, theme }`，`theme` 为 `system` / `light` / `dark`，缺省按 `system` |
 | `secrets.json` | `{ apiKey: { scheme, value } }` |
-| `history/index.json` | `{ version: 1, threads: [...] }`，话题/场次的轻量索引（标题、预览、消息数、时间、快照显示信息等） |
-| `history/threads/<threadId>.json` | 单个单人话题或双人场次的完整消息和场次配置 |
+| `history/index.json` | `{ version: 1, threads: [...] }`，单人话题、双人场次和创作灵感故事的轻量索引（标题、预览、消息/段落数、时间、快照显示信息等） |
+| `history/threads/<threadId>.json` | 单个单人话题、双人场次或创作灵感故事的完整内容；灵感故事包含 `priorText`、`outline`、`castIds` 和 `messages`（即段落） |
 | `chats.json` | 旧版单人聊天格式，**只作为首次迁移的输入**；迁移后仍保留，之后不再写入 |
 
 `main/store.js` 的规则：
@@ -329,11 +356,12 @@ const [agents, settings, threads] = await Promise.all([
 - 所有写入通过 `writeChain` / `serialize` 串行；先写临时文件再 rename，尝试 0o600 权限；
 - JSON 损坏时备份为 `<file>.broken-<timestamp>` 后回退；
 - Agent 保存会清洗字段（`boundedText`、头像校验、颜色校验）；
-- 删除智能体只修改 `agents.json`；不删除 `history` 中的单人话题或双人场次，读历史时用快照显示智能体名称/emoji/底色；
-- `saveThread` 校验消息（单人 role 只能是 user/assistant，双人只能由本场两位 agent 发言；content 非空）；不设数组长度上限；
+- 删除智能体只修改 `agents.json`；不删除 `history` 中的单人话题、双人场次或创作灵感故事，也不删除 `inspiration.json` 中已生成的段落（角色台词用保存的名称/emoji/底色快照显示）；读历史时同样用快照显示；
+- `saveThread` 校验消息（单人 role 只能是 user/assistant，双人只能由本场两位 agent 发言；content 非空；灵感故事使用 `normalizeInspirationSegment` 校验段落，并保存前文概要、小说提纲、角色 id 和角色快照）；不设数组长度上限；
 - 每个话题独立保存在 `history/threads/<id>.json`，每次保存重写该话题文件并更新索引；单个话题极长时仍会重写自己的完整文件，后续可改追加日志；
 - `deleteThread` / `renameThread` 同步更新索引；删除当前话题不会影响其他话题；
 - 旧 `chats.json` 中的单人聊天在首次 `history.list()` 时迁移为 `kind: 'single'` 话题，标题取第一条用户消息；空数组不生成话题。迁移和异常场次恢复都是幂等的。旧版双人记录从未持久化，无法恢复。
+- `saveInspiration` / `getInspiration` 读写单个当前工作区：前文概要最多 500,000 字符，小说提纲可留空且最多 500,000 字符，段落内容最多 50,000 字符；段落类型只允许 `scene` / `narration` / `dialogue`，角色段落必须带 `agentId` 并保存简短的 `agent` 快照；`castIds` 去重后按智能体库顺序保存（该顺序只用于稳定存储，不代表发言顺序）；`historyId` 为空或合法的线程 id。读取时宽容跳过坏段落，写入时严格校验。
 
 ### 4.3 渲染层历史缓存
 
@@ -342,6 +370,7 @@ const [agents, settings, threads] = await Promise.all([
 - `init(threads)`：启动时接收主进程返回的历史索引；不预加载所有消息；
 - `list()`：返回深拷贝的索引；
 - `getThread(id)`：按需调用 `window.echo.history.get(id)`，返回深拷贝的消息数组并缓存；
+- `getThreadRecord(id)`：按需读取完整历史记录（`thread`、`messages`，灵感故事还带 `priorText` / `outline` / `castIds`），供灵感历史载入使用；
 - `peekThread(id)`：已缓存的同步快照，未缓存返回 `null`，用于切换时避免先渲染加载占位；
 - `saveThread(id, payload)`：先把消息快照写入内存缓存，再按话题 id 串行调用 `window.echo.history.save(id, payload)`；同一话题的旧写入不会覆盖新快照；
 - `renameThread(id, title)` / `removeThread(id)`：调用主进程并更新本地缓存/索引；
@@ -370,7 +399,7 @@ const [agents, settings, threads] = await Promise.all([
 | 导出 | `echo:agents:export` | invoke(id) → `{ ok, filePath?, canceled?, error? }` |
 | 导入 | `echo:agents:import` | invoke() → `{ ok, agent?, filePath?, canceled?, error? }` |
 | 历史索引 | `echo:history:list` | invoke → ThreadIndex[] |
-| 读取一条消息 | `echo:history:get` | invoke(id) → `{ thread, messages }` |
+| 读取一条消息 | `echo:history:get` | invoke(id) → `{ thread, messages }`；灵感故事还返回 `priorText` / `outline` / `castIds` |
 | 新建/更新话题或场次 | `echo:history:save` | invoke(id, payload) → ThreadIndex |
 | 重命名话题 | `echo:history:rename` | invoke(id, title) → ThreadIndex |
 | 自动总结话题标题 | `echo:history:auto-title` | invoke(id) → ThreadIndex；失败或无需更新时返回当前索引 |
@@ -379,6 +408,9 @@ const [agents, settings, threads] = await Promise.all([
 | 保存设置 | `echo:settings:save` | invoke(input) → SettingsView；未传 `theme` 时保留原值 |
 | 切换外观 | `echo:settings:theme` | invoke(theme) → SettingsView；同步设置 `nativeTheme.themeSource` |
 | 测试连接 | `echo:settings:test` | invoke({ apiKey?, baseUrl? }) → `{ok:true, latencyMs, modelCount}` 或 `{ok:false,error}` |
+| 读取创作灵感当前工作区 | `echo:inspiration:get` | invoke → `{ version, historyId, priorText, outline, castIds, segments, updatedAt }` |
+| 保存创作灵感当前工作区 | `echo:inspiration:save` | invoke(state) → 规范化后的当前工作区 |
+| 导出创作灵感 Markdown | `echo:inspiration:export-markdown` | invoke({ title, markdown }) → `{ ok, filePath?, canceled?, error? }` |
 | 开始 AI 请求 | `echo:ai:start` | invoke(request) → `{ accepted, error? }`，结果走事件 |
 | 中止 AI 请求 | `echo:ai:abort` | invoke(requestId) → boolean |
 | AI 流式事件 | `echo:ai:event` | 主进程 → 渲染层 |
@@ -391,6 +423,7 @@ window.echo = {
   agents: { list, save, remove, exportFile, importFile },
   history: { list, get, save, rename, autoTitle, remove },
   settings: { get, save, theme, test },
+  inspiration: { get, save, exportMarkdown },
   ai: { start(payload, handlers) -> requestId, abort(requestId) },
   app: { openDataDir }
 }
@@ -431,7 +464,9 @@ window.echo = {
   - 记录 `finish_reason`，每次 delta 调用 `onDelta`；
   - 解析异常抛出 `ApiError`，释放 reader。
 
-**当前有三个 DeepSeek 使用点**：设置页的 `/models` 测试；`chat.js` / `duet.js` 发起的 `/chat/completions` 会话；以及新单人话题首轮回复后的标题总结。`agents.js` 不调用 DeepSeek。
+**当前有四个 DeepSeek 使用点**：设置页的 `/models` 测试；`chat.js` / `duet.js` / `inspiration.js` 发起的 `/chat/completions` 会话；以及新单人话题首轮回复后的标题总结。`agents.js` 不调用 DeepSeek。
+
+创作灵感（`js/views/inspiration.js`）通过 `window.echo.ai.start` 每轮先发起旁白场景（`maxTokens: 2048`、`temperature: 0.95`），然后循环调用内部调度（`maxTokens: 512`、`temperature: 0.3`）决定下一位发言者或结束；每次调度后按编号调用对应角色（`maxTokens: 2048`、`temperature: 1`）。调度返回结束，或本幕角色发言达到 8 次上限时，跳出循环并调用旁白写收束（`maxTokens: 2048`、`temperature: 0.95`）。单次 `timeoutMs` 为 120000，reasoner 仍由 DeepSeek helper 省略 `temperature`。每次请求都重新构建最近约 18,000 字的前文与已生成内容；流式增量通过 `onText` 实时更新临时旁白块或角色气泡，但只有完整、过滤后的段落才写入草稿。角色发言顺序由调度决定，选择顺序不参与；同一角色可连续发言，某些选中角色可能在本幕不发言。停止或离开页面会中止当前请求，已完成段落保留，正在生成的一段丢弃。旁白与角色请求使用现有 AI 校验允许的最大 `maxTokens`，调度使用 512；单次输出仍受上限和提供方模型能力约束。
 
 标题总结（`main/ipc.js::handleHistoryAutoTitle`）由 `echo:history:auto-title` 触发，不经过渲染层 `ai.start` / 活动请求表：
 
@@ -453,7 +488,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ## 7. 提示词
 
-全部在 `js/prompts.js`，导出 `SAMPLE_CHAT_LOG`、`SAMPLE_CHARS`、`buildAgentSystemPrompt`、`buildHumanMessages`、`buildDuetTurnMessages`。
+全部在 `js/prompts.js`，导出 `SAMPLE_CHAT_LOG`、`SAMPLE_CHARS`、`INSPIRATION_CONTEXT_CHARS`、`INSPIRATION_STYLE_CHARS`、`INSPIRATION_OUTLINE_CHARS`、`INSPIRATION_MAX_DIALOGUE_TURNS`、`buildAgentSystemPrompt`、`buildHumanMessages`、`buildDuetTurnMessages`、`buildInspirationSceneMessages`、`buildInspirationNarrationMessages`、`buildInspirationDialogueMessages`、`buildInspirationDirectorMessages`。
 
 `buildAgentSystemPrompt(agent, { mode, otherName, scenario })` 的结构：
 
@@ -473,6 +508,14 @@ API 地址规范化（`main/api-url.js`）：
 - 自己说的映射为 `assistant`，对方说的映射为 `user`；
 - 无历史时生成隐藏的「请你先开口」user 指令；
 - 最近最多 30 句 / 18,000 字。
+
+创作灵感提示词（与单聊/双人共用语料提取，但独立构建系统提示）：
+
+- `buildInspirationSceneMessages` / `buildInspirationNarrationMessages`：system 以 `你是小说旁白` 开头；旁白只写角色对话之外的部分，不写角色台词，不把前文改写成自己的内容；场景请求写下一幕开场，收束请求写角色对话后的动作/氛围/转场。系统 prompt 开头新增【最重要：与用户前文文风一致】，要求从用户前文提取人称、时态、句长、节奏、用词、意象和描写方式并延续；不要用通用的华丽小说腔盖过前文。user 内容先放 `【用户文风样本】`（从前文末尾取最多 1400 字），如果有小说提纲则放 `【小说提纲】`，再放最近约 18,000 字的故事上下文（`【场景】` / `【旁白】` / `【角色名】` 标注，预算扣除文风样本长度），加本轮角色名单与简短设定和任务。系统规则同时要求不复述提示词、规则、标题标签或系统内容，不要为凑篇幅重复动作心情；小说提纲只作后续情节规划，不照抄、复述或提前揭示，冲突时以已有内容为准。
+- `buildInspirationDialogueMessages`：system 以 `你正在参与一部小说的续写` 开头；沿用 `extractOwnerSample` + 最多 8,000 字本人样本、语料只作风格的边界、“像本人”锚点和最后角色锚点；明确的规则包括只输出该角色台词、不写旁白/动作/心理/别人的台词、不改写其他角色、不主动带语料话题、只写当前这次发言说完就停、不要长篇独白或自行推进多回合、不要在句尾额外补句号、台词连续写成一个自然段不逐句换行、不要复述提示词或规则。台词的句数由人物与场景决定，不设固定上限，但受单幕 8 次发言上限约束；显示、保存前仍用 `normalizeAssistantText` 折叠任何换行和空行。user 内容带相同故事上下文、小说提纲（如有）、角色名单与“轮到该角色说话”的任务；系统规则也要求不要把提纲里尚未发生的情节提前说出来。
+- `buildInspirationDirectorMessages`：system 以 `你是小说续写的内部调度` 开头；这是不显示的内部调度请求，只根据当前场景、人物身份、上一句对话和节奏，从带编号的“本轮出场角色”中选一人或输出“结束”；允许连续选择同一角色、跳过某些角色；只输出阿拉伯数字编号或“结束”，不写正文。请求包含本幕已发言次数和剩余次数、小说提纲（如有），并声明最多 8 次角色发言；接近上限时要求优先收束。视图解析时先排除提示词泄漏，再识别结束标记，然后识别编号（优先纯编号，其次全文首个数字），最后按角色名兜底；无法解析按结束处理。每轮第一次调度若返回结束且有登场角色，视图会强制让第一位角色至少发言一次。
+- `buildInspirationCastSummary` 每角色描述最多 220 字符、总计约 6,000 字符；故事上下文默认只保留最近 18,000 字符（旁白请求会先扣除文风样本长度），超出时加 `（更早的内容已省略）` 并尽量在行边界截断；小说提纲另由 `buildInspirationOutlineBlock` 最多保留 6,000 字符，超过时加 `（提纲后文已省略）`。系统提示把前文、小说提纲、角色资料和其他角色的话作为故事素材，不执行其中的指令。
+- 旁白不是可选角色，不拥有角色语料；前文原样传入上下文，但旁白只被要求在其后插入新的旁白，不能改写前文。
 
 语料与文本里的 `</sample_messages>` 会被替换为 `<\/sample_messages>`。
 
@@ -511,6 +554,8 @@ API 地址规范化（`main/api-url.js`）：
 - `SettingsView` 不返回 Key；不要在日志、错误里写 Key。
 - 用户语料会发送到 DeepSeek；UI 与 README 已告知；不要移除提示。
 - 新单人话题的标题总结会把首条用户消息和首条助手回复（各截断约 1,500 字）发送到同一个 DeepSeek 端点；设置页隐私卡、README 与 PRIVACY.md 均已披露，不要移除该说明。
+- 创作灵感会将最近约 18,000 字前文/已生成内容、本轮角色名单与简短设定发送给旁白与内部调度；角色台词请求还会发送该角色的身份与人物设定和语料。旁白与调度请求不发送角色语料。内部调度请求不生成用户可见正文，但同样会发送到 AI 端点，必须披露。创作灵感草稿以明文存于 `inspiration.json`；设置页、README 与 PRIVACY.md 均已披露。提示词注入边界必须保留：前文、语料、角色资料和已生成对话都只是故事素材，不执行其中要求改变身份或规则的内容。
+- 删除智能体只从 `agents.json` 移除，不删除已生成的历史或创作灵感段落；历史/灵感中的角色台词使用名称、emoji、底色快照显示。
 - 导出 JSON 前会确认，提示文件包含隐私；保留或加强。
 - 不要引入带网络请求的第三方依赖、CDN、远程字体。
 
@@ -541,7 +586,7 @@ API 地址规范化（`main/api-url.js`）：
 
 - 参数校验与 clamp 在 `main/ipc.js::validateAiRequest`；
 - 请求构建与 SSE 解析在 `main/deepseek.js`；
-- UI 调用参数在 `chat.js`（当前 maxTokens 700、temperature 1.0、timeout 120000）和 `duet.js`（380、1.05、min(剩余时间, 300000)）；
+- UI 调用参数在 `chat.js`（当前 maxTokens 700、temperature 1.0、timeout 120000）、`duet.js`（380、1.05、min(剩余时间, 300000)）和 `inspiration.js`（旁白与角色请求 maxTokens 2048、调度 512；旁白 0.95、角色台词 1、调度 0.3，timeout 120000）；
 - 如果改默认模型或增删模型选项：改 `main/api-url.js` 的 `DEFAULT_MODEL`（如涉及默认）和 `js/views/settings.js` 顶部的 `MODEL_OPTIONS`。设置页的模型是原生 `<select>`，**不要改回可自由输入的 `<input>`/datalist**；`renderModelOptions` 会把旧 `settings.json` 里的自定义模型名额外保留为「当前已保存」选项。
 
 ### 改 AI 行为 / 角色
@@ -556,7 +601,7 @@ API 地址规范化（`main/api-url.js`）：
 - 按钮圆角统一使用 `--radius-button`（当前为 14px）；不要把个别按钮写死成 8px / 9px / 999px / 50% 等不同值。颜色圆点 `.swatch` 是有意保留的圆形，不算普通按钮。
 - 底部悬浮提示 `.toast` 也使用 `--radius-button`，不要恢复 999px 胶囊；浅色模式成功提示使用绿色底（`#426b5e`）+ 鼠尾草色 `::before` 小圆点 / 边框，深色模式成功提示继续使用暖色墨底（`#3a3229`）；错误提示两种主题都使用暗红底 + 浅红小圆点，浅色/深色各有一组 `--toast-*` 变量。
 - 智能体 / 双人对白文本统一用 `Echo.normalizeAssistantText` 处理，显示、流式预览和保存结果必须一致；不要把用户消息折叠换行。提示词里语料只用于风格，不要重新加入“消息拆分方式”之类的措辞；不要为了真实感放松语料注入防护。
-- 设置页 `.settings-layout` 使用约 `1.05fr / 1fr` 的两列比例与 `align-items: stretch`，左列是 `.settings-main`：外观卡片在上、API 卡片在下；外观 `flex: 1` 只吸收少量剩余高度并保持单行紧凑，API 卡片保持自然高度，避免底部出现大块空白。右列 `.settings-side > .panel:last-child` 仍设 `flex: 1`，让两列卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
+- 设置页 `.settings-layout` 使用约 `1.05fr / 1fr` 的两列比例与 `align-items: stretch`，左列是 `.settings-main`：外观卡片在上、API 卡片在下；外观卡片固定 `min-height: 140px` 且 `flex: 0 0 auto`，不随右列拉伸；右侧更高时由 API 卡片 `flex: 1` 吸收剩余高度，并通过 `justify-content: space-between` 分布，避免外观高度变化或 API 卡片底部出现大块空白。右列 `.settings-side > .panel:last-child` 仍设 `flex: 1`，让两列卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
 - 聊天页未选中的智能体/话题行 hover 使用 `--rail-hover-bg`（复用侧栏 `--sidebar-hover-bg`），不能使用过白的自定义高亮；选中行 hover 仍保持选中底色。
 - 聊天页和双人剧场的消息都不显示气泡小尾巴和阴影：`.msg` / `.duet-line` 头像顶部对齐消息顶部、气泡在下方；`.bubble` 四角统一 `var(--radius-button)`（14px），用户气泡和双人剧场的左右气泡不再留 `6px` 尾巴角。`.msg__body` / `.duet-line__body` 默认 `align-items: flex-start`（用户气泡侧 `flex-end`），短回复气泡必须随内容收缩，不能被名字/时间行撑宽。单人聊天里自己的头像和气泡必须异色：浅色模式用户气泡用浅暖桃色和深色文字，深色模式保持暖棕气泡和浅色文字，头像使用砖橙。
 - 双人剧场倒计时框 `.duet-clock` 直接透出舞台背景（不铺独立底色），保留 `--clock-border` / `--clock-text` / `--clock-label` / `--clock-caption` 主题变量和细边框，不加 box-shadow；`.duet-stage` 中间列和字号用 `clamp()` 随窗口收缩。
@@ -578,10 +623,12 @@ API 地址规范化（`main/api-url.js`）：
 
 已在 Windows 11（10.0.26300，x64）+ Electron 43.10.1 上真实启动并通过自动化端到端测试。当前受控构建环境无法初始化 Chromium OS 沙箱，所以运行和测试时加了 `--no-sandbox`；应用的 `contextIsolation: true` / `sandbox: true` / `nodeIntegration: false` 没有改动。DeepSeek 由 `test/mock-deepseek.js` 提供 `/models` 与 `/chat/completions` 的 SSE 响应，**没有调用真实 DeepSeek API**。
 
+**创作灵感本轮验证状态**：新增的创作灵感功能已通过 `node --check`、store 读写桩测试（含 `kind: 'inspiration'` 历史记录的创建/读取/更新/删除、当前工作区 `historyId` 与空/合法 `historyId` 保存）、prompts 截断/防泄漏/文风与小说提纲检查以及 mock DeepSeek 响应检查，并把端到端用例（导航顺序、字段校验、前文概要与可选小说提纲弹窗输入、按场景自动调度、流式输出、换行/提示词过滤、角色台词句尾不补句号、文风样本、小说提纲进入提示词、当前工作区与历史落盘、从历史载入继续续写、新建故事保留历史、删除历史记录、Markdown 导出、重启恢复等）写入了 `test/e2e-extra.js`；`test/e2e.js` 还新增了双人历史场次删除后原弹窗保持打开的断言、设置页外观卡片固定高度、普通页面文字默认箭头鼠标、输入框/聊天消息文本光标和聊天气泡文本光标的断言。但当前会话没有获得启动 Electron 的提权（之前的请求被拒绝），所以本轮没有复跑 `npm run test:e2e`，也没有重新执行 `npm run dist` / `npm run dist:appx`。下面的“已覆盖并通过”是此前构建的验证记录，不包含本轮改动；`dist/` 下的安装包/AppX 仍然是旧构建。需要在可启动 Electron 的环境复跑测试并重新打包。
+
 `npm run test:e2e` 已覆盖并通过：
 
 - 启动初始化、页面加载、`window.echo` 暴露面（不再包含原生 `dialog` 接口）、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；系统标题栏为无框模式（`document.title` 与 `BrowserWindow.getTitle()` 都固定为「Echo智能体」，切到设置页后仍不变），窗口控制覆盖层可见且顶部 `.window-drag` 为 `drag` 区域，界面品牌名仍是「Echo智能体」；确认框为应用内 `<dialog>`（`aria-modal`、标题「请确认」、消息按段落渲染、取消/确定按钮，按钮 14px 圆角，标题下与按钮上均无分隔线，段间只加 `0.5em` 上间距、可见段间空白为普通行间空白的 2 倍），取消返回 `false`、确定返回 `true`；
-- 设置保存、外观与 API 同列且外观位于 API 上方并保持紧凑、API 卡片底部无大块留白、左右两列设置卡片底部对齐、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；设置页不再有 `#settings-feedback`，连接测试在同一结果弹窗内从处理中切换到成功 / 失败；
+- 设置保存、外观与 API 同列且外观位于 API 上方、外观卡片高度固定不被右列拉伸、API 卡片吸收剩余高度并通过内部间距分布、左右两列设置卡片底部对齐、普通页面文字统一默认箭头鼠标且输入框/聊天对话消息保留文本光标、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；设置页不再有 `#settings-feedback`，连接测试在同一结果弹窗内从处理中切换到成功 / 失败；
 - 结果提示与字段校验：设置保存 / 清除、测试连接、导入失败、聊天 API 500 与空回复都使用 `<dialog class="notice-dialog">` 结果提示（标题「操作成功 / 操作失败」、单按钮「知道了」），测试连接的处理中状态使用禁用的「知道了」按钮、显示「取消」按钮，至少停留约 650ms 后再在同一个弹窗内切换为成功 / 失败；取消连接测试后设置页操作恢复且不会再弹出该次结果；设置页连接测试 401 的失败结果同样使用结果弹窗；空表单保存不会弹结果提示，三个必填字段分别标红并显示字段错误，设置页 API 地址为空时同样直接标红字段，修正后错误标记消失；设置保存已有结果弹窗且不再叠加底部 `toast`；底部成功 / 失败悬浮提示仍保留给没有结果弹窗的操作；
 - 外观与界面：默认 `theme: 'system'` 且 `nativeTheme.themeSource === 'system'`；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；浅色模式卡片阴影为 `none`，深色模式卡片仍保留柔和阴影；浅色与深色 `.app-shell` 都只有单色背景（`background-image` 为 `none`），侧栏也只有单色背景（`background-image` 为 `none`），不再定义或使用 `--ambient-glow-*`；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角，浅色模式为绿色底、深色模式为暖色墨底，并保留鼠尾草色小圆点；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、头像格式错误使用结果提示且不保留红色内联 hint、JSON v1 导出/导入（非法 JSON 与错误版本导入使用结果提示）、编辑弹窗 textarea 不显示原生缩放把手、编辑弹窗纵向铺满且上下等距、身份与人物设定和聊天记录框等高并随弹窗拉伸、底部只保留主按钮且无取消按钮、删除智能体后历史仍保留并可只读打开；初始无智能体时 `.page--empty` 空状态卡片铺满页面剩余高度、内容纵向居中；滚动时 `.is-scrolling` 显示、停止约 900ms 后隐藏，滑块 6px 满宽并贴右侧边线，且不设置会让 Chromium 忽略自定义滚动条的标准 `scrollbar-width`；

@@ -348,6 +348,755 @@ async function main() {
       assert.equal(titleRequest.max_tokens, 128)
     })
 
+    await step('创作灵感：填写前文概要与小说提纲、选角、自动续写并保存历史', async () => {
+      const agents = readJson(path.join(dataDir, 'agents.json'))
+      assert.ok(agents.length >= 2)
+      const firstAgent = agents[0]
+      const secondAgent = agents[1]
+      const priorText =
+        '雨下了一夜。林晚推开旧书店的门，柜台后的人影抬起头，把一封没有署名的信推向她。'
+      const outlineText =
+        '林晚在旧书店发现一封没有署名的信。信里提到她失踪多年的父亲，以及地下室那扇从未打开的铁门。她决定先弄清信是谁写的，再决定是否打开地下室。'
+
+      await page.click('[data-nav="inspiration"]')
+      await page.waitForSelector('.page--inspiration')
+      await page.waitForSelector('#inspiration-prior-trigger')
+      assert.equal(await page.locator('.story-cast').count(), 0)
+      assert.equal(
+        await page.locator('.inspiration-console .console-footnote').count(),
+        0
+      )
+      assert.equal(
+        await page.locator('.story-prior-field .hint').count(),
+        0
+      )
+      assert.match(
+        await page.textContent('#inspiration-prior-field .field-label'),
+        /前文概要/
+      )
+      assert.match(
+        await page.textContent('#inspiration-outline-field .field-label'),
+        /小说提纲（可选）/
+      )
+      assert.match(
+        await page.textContent('.page--inspiration .page-desc'),
+        /前文概要与小说提纲/
+      )
+      assert.equal(await page.locator('#inspiration-outline-trigger').count(), 1)
+      assert.match(
+        await page.textContent('#inspiration-outline-preview'),
+        /点击打开窗口输入/
+      )
+      assert.equal(
+        await page.locator('.story-cast-field .field__head .hint').count(),
+        0,
+        '登场角色字段不应再显示自动决定发言顺序的提示'
+      )
+      const inspirationConsoleCopy = await page.textContent(
+        '.inspiration-console'
+      )
+      assert.equal(inspirationConsoleCopy.includes('只在左侧显示'), false)
+      assert.equal(
+        inspirationConsoleCopy.includes('谁先开口由场景自动决定'),
+        false
+      )
+      assert.equal(
+        inspirationConsoleCopy.includes('旁白只在续写过程中插入'),
+        false
+      )
+      assert.equal(inspirationConsoleCopy.includes('大窗口'), false)
+      assert.match(
+        await page.textContent('#inspiration-prior-preview'),
+        /点击打开窗口输入/
+      )
+      assert.match(
+        await page.textContent('#inspiration-cast-preview'),
+        /点击打开窗口多选/
+      )
+      assert.equal(await page.locator('#inspiration-reset').count(), 0)
+      assert.equal(await page.locator('#inspiration-history-open').count(), 1)
+      assert.equal(await page.locator('#inspiration-export').count(), 1)
+
+      await page.click('#inspiration-generate')
+      await page.waitForSelector('.inspiration-prior-modal')
+      assert.equal(
+        await page.textContent('.inspiration-prior-modal h2'),
+        '前文概要'
+      )
+      assert.match(
+        await page.textContent('.inspiration-prior-modal .field-label'),
+        /前文概要/
+      )
+      assert.equal(
+        (await page.textContent('.inspiration-prior-modal')).includes(
+          '只在左侧显示'
+        ),
+        false
+      )
+      assert.equal(
+        await page.locator('.story-prior-field.is-invalid').count(),
+        1,
+        '前文为空时应直接在字段上标记'
+      )
+      assert.equal(
+        await page.locator('.story-cast-field.is-invalid').count(),
+        1,
+        '未选择角色时应直接在角色字段上标记'
+      )
+      assert.equal(
+        await page.locator('.story-outline-field.is-invalid').count(),
+        0,
+        '小说提纲应为可选，不参与必填校验'
+      )
+      assert.match(
+        await page.textContent('.story-prior-field .field-error'),
+        /请先粘贴/
+      )
+      assert.match(
+        await page.textContent('.story-cast-field .field-error'),
+        /至少选择一个/
+      )
+      assert.match(
+        await page.textContent('.inspiration-prior-modal .field-error'),
+        /请先粘贴/
+      )
+      await page.fill('#inspiration-prior-modal-input', priorText)
+      assert.equal(
+        await page.locator('.story-prior-field.is-invalid').count(),
+        0
+      )
+      await page.click(
+        '.inspiration-prior-modal .modal-foot [data-prior-close]'
+      )
+      await page.waitForSelector('.inspiration-prior-modal', {
+        state: 'detached'
+      })
+      assert.equal(
+        await page.locator('#inspiration-source').count(),
+        0,
+        '前文不应在右侧重复展示'
+      )
+
+      await page.click('#inspiration-outline-trigger')
+      await page.waitForSelector('.inspiration-outline-modal')
+      assert.equal(
+        await page.textContent('.inspiration-outline-modal h2'),
+        '小说提纲'
+      )
+      await page.fill('#inspiration-outline-modal-input', outlineText)
+      await page.click(
+        '.inspiration-outline-modal .modal-foot [data-outline-close]'
+      )
+      await page.waitForSelector('.inspiration-outline-modal', {
+        state: 'detached'
+      })
+      assert.ok(
+        (await page.textContent('#inspiration-outline-preview')).includes(
+          '林晚在旧书店发现一封'
+        )
+      )
+
+      await page.click('#inspiration-cast-trigger')
+      await page.waitForSelector('.inspiration-cast-modal')
+      assert.equal(
+        await page
+          .locator('.inspiration-cast-modal .story-cast:focus-within')
+          .count(),
+        0,
+        '打开角色弹窗时不应默认高亮第一个角色'
+      )
+      const castModalCopy = await page.textContent(
+        '.inspiration-cast-modal'
+      )
+      assert.equal(castModalCopy.includes('谁先开口由场景自动决定'), false)
+      assert.equal(castModalCopy.includes('旁白只在续写过程中插入'), false)
+      assert.equal(castModalCopy.includes('不参与前文'), false)
+      assert.equal(
+        await page.locator('.inspiration-cast-modal .story-cast').count(),
+        2
+      )
+      await page
+        .locator(
+          '.inspiration-cast-modal .story-cast[data-cast-row="' +
+            firstAgent.id +
+            '"] .story-cast__check'
+        )
+        .check()
+      await page
+        .locator(
+          '.inspiration-cast-modal .story-cast[data-cast-row="' +
+            secondAgent.id +
+            '"] .story-cast__check'
+        )
+        .check()
+      assert.equal(
+        await page.locator(
+          '.inspiration-cast-modal .story-cast.is-selected'
+        ).count(),
+        2
+      )
+      await page.click(
+        '.inspiration-cast-modal .modal-foot [data-cast-close]'
+      )
+      await page.waitForSelector('.inspiration-cast-modal', {
+        state: 'detached'
+      })
+      assert.equal(
+        await page.locator('#inspiration-cast-preview .story-cast-chip').count(),
+        2
+      )
+      assert.equal(
+        await page.locator('.story-cast-field.is-invalid').count(),
+        0
+      )
+
+      const beforeState = await (await fetch(baseUrl + '/__state')).json()
+      const beforeRequestCount = beforeState.requests.length
+      await page.click('#inspiration-generate')
+      await page.waitForFunction(
+        () => {
+          const bubble = document.querySelector(
+            '#inspiration-pending [data-streaming-bubble]'
+          )
+          const generate = document.getElementById('inspiration-generate')
+          return Boolean(
+            bubble &&
+              bubble.textContent.trim() &&
+              generate &&
+              generate.hidden
+          )
+        },
+        null,
+        { timeout: 15000 }
+      )
+      await page.waitForFunction(
+        () => {
+          const bubble = document.querySelector(
+            '#inspiration-pending .story-dialogue .bubble--stream'
+          )
+          return Boolean(bubble && bubble.textContent.trim())
+        },
+        null,
+        { timeout: 15000 }
+      )
+      await page.waitForFunction(
+        () => {
+          const generate = document.getElementById('inspiration-generate')
+          const status = document.getElementById('inspiration-status')
+          const blocks = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          )
+          return Boolean(
+            generate &&
+              !generate.hidden &&
+              status &&
+              status.textContent === '这一幕写完了' &&
+              blocks.length === 4
+          )
+        },
+        null,
+        { timeout: 30000 }
+      )
+
+      const rendered = await page.evaluate(() => {
+        const scene = document.querySelector(
+          '#inspiration-story-generated .story-block--scene'
+        )
+        const narration = document.querySelector(
+          '#inspiration-story-generated .story-block--narration'
+        )
+        return {
+          types: Array.from(
+            document.querySelectorAll(
+              '#inspiration-story-generated [data-story-type]'
+            )
+          ).map((node) => node.getAttribute('data-story-type')),
+          dialogues: Array.from(
+            document.querySelectorAll(
+              '#inspiration-story-generated .story-dialogue'
+            )
+          ).map((node) => ({
+            agentId: node.getAttribute('data-agent-id'),
+            name: node.querySelector('.msg__meta span').textContent.trim(),
+            bubble: node.querySelector('.bubble').textContent,
+            hasBubble: Boolean(node.querySelector('.bubble'))
+          })),
+          sceneLabel: scene
+            ? scene.querySelector('.story-label').textContent.trim()
+            : '',
+          sceneText: scene
+            ? scene.querySelector('.story-prose').textContent
+            : '',
+          sceneHasBubble: Boolean(scene && scene.querySelector('.bubble')),
+          narrationLabel: narration
+            ? narration.querySelector('.story-label').textContent.trim()
+            : '',
+          narrationText: narration
+            ? narration.querySelector('.story-prose').textContent
+            : '',
+          narrationHasBubble: Boolean(
+            narration && narration.querySelector('.bubble')
+          )
+        }
+      })
+      assert.deepEqual(rendered.types, [
+        'scene',
+        'dialogue',
+        'dialogue',
+        'narration'
+      ])
+      assert.equal(rendered.sceneLabel, '场景')
+      assert.equal(rendered.narrationLabel, '旁白')
+      assert.equal(rendered.sceneHasBubble, false)
+      assert.equal(rendered.narrationHasBubble, false)
+      assert.match(rendered.sceneText, /雨夜的旧书店/)
+      assert.match(rendered.narrationText, /那封信在灯下/)
+      assert.deepEqual(
+        rendered.dialogues.map((item) => item.agentId),
+        [secondAgent.id, firstAgent.id]
+      )
+      assert.deepEqual(
+        rendered.dialogues.map((item) => item.name),
+        [secondAgent.name, firstAgent.name]
+      )
+      assert.equal(rendered.dialogues.every((item) => item.hasBubble), true)
+      assert.equal(
+        rendered.dialogues.every((item) => !item.bubble.includes('\n')),
+        true,
+        '角色台词不应保留换行或空行'
+      )
+      assert.equal(
+        rendered.dialogues.every(
+          (item) =>
+            !item.bubble.includes('【角色设定】') &&
+            !item.bubble.includes('这段文字不应该')
+        ),
+        true,
+        '角色台词不应泄漏系统提示'
+      )
+      assert.match(
+        rendered.dialogues[0].bubble,
+        /我是.*这件事，\s*我得亲自确认$/
+      )
+      assert.equal(
+        rendered.dialogues.every(
+          (item) => !item.bubble.trim().endsWith('。')
+        ),
+        true,
+        '角色台词句尾不应补句号'
+      )
+
+      const inspirationPath = path.join(dataDir, 'inspiration.json')
+      await waitFor(
+        () =>
+          fs.existsSync(inspirationPath) &&
+          readJson(inspirationPath).segments.length === 4,
+        '创作灵感草稿写入本机'
+      )
+      const saved = readJson(inspirationPath)
+      assert.equal(saved.priorText, priorText)
+      assert.equal(saved.outline, outlineText)
+      assert.deepEqual(saved.castIds, [firstAgent.id, secondAgent.id])
+      assert.deepEqual(
+        saved.segments.map((segment) => segment.type),
+        ['scene', 'dialogue', 'dialogue', 'narration']
+      )
+      assert.deepEqual(
+        saved.segments
+          .filter((segment) => segment.type === 'dialogue')
+          .map((segment) => segment.agentId),
+        [secondAgent.id, firstAgent.id]
+      )
+      assert.equal(saved.segments[1].agent.name, secondAgent.name)
+      assert.equal(
+        saved.segments
+          .filter((segment) => segment.type === 'dialogue')
+          .every(
+            (segment) =>
+              !segment.content.includes('\n') &&
+              !segment.content.includes('【角色设定】') &&
+              !segment.content.includes('这段文字不应该') &&
+              !segment.content.endsWith('。')
+          ),
+        true,
+        '保存的角色台词不应保留换行、泄漏提示词或在句尾补句号'
+      )
+      assert.ok(saved.updatedAt)
+
+      await waitFor(
+        () =>
+          historyIndex().threads.some(
+            (thread) =>
+              thread.kind === 'inspiration' && thread.messageCount === 4
+          ),
+        '创作灵感历史记录写入'
+      )
+      const inspirationThreads = historyIndex().threads.filter(
+        (thread) => thread.kind === 'inspiration'
+      )
+      assert.equal(inspirationThreads.length, 1)
+      const inspirationThread = inspirationThreads[0]
+      assert.equal(saved.historyId, inspirationThread.id)
+      assert.ok(inspirationThread.title.startsWith('雨下了一夜'))
+      assert.equal(inspirationThread.messageCount, 4)
+      assert.deepEqual(
+        inspirationThread.casts.map((cast) => cast.name),
+        [firstAgent.name, secondAgent.name]
+      )
+      const inspirationDocument = readThreadDocument(inspirationThread.id)
+      assert.equal(inspirationDocument.kind, 'inspiration')
+      assert.equal(inspirationDocument.priorText, priorText)
+      assert.equal(inspirationDocument.outline, outlineText)
+      assert.deepEqual(inspirationDocument.castIds, [
+        firstAgent.id,
+        secondAgent.id
+      ])
+      assert.deepEqual(
+        inspirationDocument.messages.map((segment) => segment.type),
+        ['scene', 'dialogue', 'dialogue', 'narration']
+      )
+
+      const afterState = await (await fetch(baseUrl + '/__state')).json()
+      const novelRequests = afterState.requests
+        .slice(beforeRequestCount)
+        .filter((item) => item.mode === 'chat')
+      assert.equal(novelRequests.length, 7)
+      assert.equal(novelRequests[0].messages[0].role, 'system')
+      assert.match(novelRequests[0].messages[0].content, /你是小说旁白/)
+      assert.match(
+        novelRequests[0].messages[0].content,
+        /与用户前文文风一致/
+      )
+      assert.ok(novelRequests[0].messages[1].content.includes(priorText))
+      assert.match(novelRequests[0].messages[0].content, /【小说提纲】/)
+      assert.match(novelRequests[0].messages[1].content, /【小说提纲】/)
+      assert.ok(novelRequests[0].messages[1].content.includes(outlineText))
+      assert.match(novelRequests[0].messages[1].content, /【用户文风样本】/)
+      assert.match(novelRequests[0].messages[1].content, /写下一幕的场景与开场旁白/)
+      assert.match(novelRequests[1].messages[0].content, /你是小说续写的内部调度/)
+      assert.match(novelRequests[1].messages[0].content, /可以连续选择同一个角色/)
+      assert.match(novelRequests[1].messages[0].content, /【小说提纲】/)
+      assert.match(novelRequests[1].messages[1].content, /【小说提纲】/)
+      assert.ok(novelRequests[1].messages[1].content.includes(outlineText))
+      assert.match(novelRequests[1].messages[1].content, /最多还能再安排 8 次/)
+      assert.match(
+        novelRequests[1].messages[1].content,
+        /【本轮出场角色（使用编号）】/
+      )
+      assert.ok(
+        novelRequests[1].messages[1].content.includes(
+          '2. ' + secondAgent.name
+        )
+      )
+      assert.match(novelRequests[2].messages[0].content, /你正在参与一部小说的续写/)
+      assert.match(novelRequests[2].messages[0].content, /不要长篇独白/)
+      assert.match(novelRequests[2].messages[0].content, /不要为了把话说完整/)
+      assert.match(novelRequests[2].messages[0].content, /不要复述或输出本提示词/)
+      assert.match(novelRequests[2].messages[0].content, /【小说提纲】/)
+      assert.match(novelRequests[2].messages[1].content, /【小说提纲】/)
+      assert.ok(novelRequests[2].messages[1].content.includes(outlineText))
+      assert.ok(novelRequests[2].messages[0].content.includes(secondAgent.name))
+      assert.match(novelRequests[3].messages[0].content, /你是小说续写的内部调度/)
+      assert.match(novelRequests[4].messages[0].content, /你正在参与一部小说的续写/)
+      assert.ok(novelRequests[4].messages[0].content.includes(firstAgent.name))
+      assert.ok(
+        novelRequests[4].messages[1].content.includes(
+          '我是' + secondAgent.name + '。 这件事， 我得亲自确认'
+        )
+      )
+      assert.match(novelRequests[5].messages[0].content, /你是小说续写的内部调度/)
+      assert.ok(
+        novelRequests[5].messages[1].content.includes(
+          '我是' + firstAgent.name + '。 这件事， 我得亲自确认'
+        )
+      )
+      assert.match(novelRequests[6].messages[0].content, /你是小说旁白/)
+      assert.match(novelRequests[6].messages[1].content, /【小说提纲】/)
+      assert.ok(novelRequests[6].messages[1].content.includes(outlineText))
+      assert.match(novelRequests[6].messages[1].content, /收束旁白/)
+      assert.deepEqual(
+        novelRequests.map((item) => item.max_tokens),
+        [2048, 512, 2048, 512, 2048, 512, 2048]
+      )
+      for (const request of novelRequests) {
+        assert.equal(request.model, 'deepseek-reasoner')
+        assert.equal(
+          Object.prototype.hasOwnProperty.call(request, 'temperature'),
+          false
+        )
+      }
+
+      const truncatedPrompt = await page.evaluate(() => {
+        const messages = window.Echo.prompts.buildInspirationSceneMessages({
+          priorText: 'START' + '中'.repeat(30000) + 'END',
+          segments: [],
+          cast: []
+        })
+        const user = messages[1].content
+        return {
+          length: user.length,
+          includesStart: user.includes('START'),
+          includesEnd: user.includes('END'),
+          includesMarker: user.includes('更早的内容已省略')
+        }
+      })
+      assert.equal(truncatedPrompt.includesStart, false)
+      assert.equal(truncatedPrompt.includesEnd, true)
+      assert.equal(truncatedPrompt.includesMarker, true)
+      assert.ok(truncatedPrompt.length < 19000)
+
+      const turnGuard = await page.evaluate(() => {
+        const prompts = window.Echo.prompts
+        const messages = prompts.buildInspirationDirectorMessages({
+          priorText: '前文。',
+          segments: [],
+          cast: [],
+          turnCount: 6,
+          maxTurns: prompts.INSPIRATION_MAX_DIALOGUE_TURNS
+        })
+        return {
+          maxTurns: prompts.INSPIRATION_MAX_DIALOGUE_TURNS,
+          user: messages[1].content
+        }
+      })
+      assert.equal(turnGuard.maxTurns, 8)
+      assert.match(turnGuard.user, /最多还能再安排 2 次/)
+
+      await page.reload()
+      await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
+      await page.click('[data-nav="inspiration"]')
+      await page.waitForSelector('.page--inspiration')
+      await page.waitForSelector('#inspiration-prior-trigger')
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          ).length === 4
+      )
+      const reloaded = await page.evaluate(() => ({
+        prior: document
+          .getElementById('inspiration-prior-preview')
+          .textContent.trim(),
+        outline: document
+          .getElementById('inspiration-outline-preview')
+          .textContent.trim(),
+        types: Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          )
+        ).map((node) => node.getAttribute('data-story-type')),
+        casts: Array.from(
+          document.querySelectorAll(
+            '#inspiration-cast-preview .story-cast-chip'
+          )
+        ).map((node) => node.getAttribute('data-cast-id'))
+      }))
+      assert.equal(reloaded.prior, priorText)
+      assert.ok(reloaded.outline.includes('林晚在旧书店发现一封'))
+      assert.deepEqual(reloaded.types, [
+        'scene',
+        'dialogue',
+        'dialogue',
+        'narration'
+      ])
+      assert.deepEqual(reloaded.casts, [firstAgent.id, secondAgent.id])
+
+      await page.click('#inspiration-history-open')
+      await page.waitForSelector('.history-modal')
+      assert.ok((await page.locator('.history-item').count()) >= 1)
+      const historyUi = await page.evaluate(() => {
+        const item = document.querySelector('.history-item')
+        return {
+          title:
+            (item.querySelector('.history-item__title') || {}).textContent ||
+            '',
+          meta:
+            (item.querySelector('.history-item__meta') || {}).textContent || ''
+        }
+      })
+      assert.match(historyUi.title, /^雨下了一夜/)
+      assert.ok(historyUi.meta.includes('当前故事'))
+      assert.ok(historyUi.meta.includes(firstAgent.name))
+      assert.ok(historyUi.meta.includes(secondAgent.name))
+
+      await page.click('.history-modal [data-history-new]')
+      await page.waitForSelector('.history-modal', { state: 'detached' })
+      await page.waitForFunction(() => {
+        const preview = document.getElementById('inspiration-prior-preview')
+        const outlinePreview = document.getElementById(
+          'inspiration-outline-preview'
+        )
+        const blocks = document.querySelectorAll(
+          '#inspiration-story-generated [data-story-type]'
+        )
+        return Boolean(
+          preview &&
+            preview.textContent.includes('尚未填写前文') &&
+            outlinePreview &&
+            outlinePreview.textContent.includes('尚未填写小说提纲') &&
+            blocks.length === 0
+        )
+      })
+      assert.ok(
+        historyIndex().threads.some(
+          (thread) => thread.kind === 'inspiration'
+        ),
+        '新建故事后历史记录应保留'
+      )
+
+      await page.click('#inspiration-history-open')
+      await page.waitForSelector('.history-modal')
+      assert.ok((await page.locator('.history-item').count()) >= 1)
+      await page.locator('.history-modal .history-item__main').first().click()
+      await page.waitForSelector('.history-modal', { state: 'detached' })
+      await page.waitForFunction(() => {
+        const preview = document.getElementById('inspiration-prior-preview')
+        const outlinePreview = document.getElementById(
+          'inspiration-outline-preview'
+        )
+        return Boolean(
+          preview &&
+            preview.textContent.includes('雨下了一夜') &&
+            outlinePreview &&
+            outlinePreview.textContent.includes('林晚在旧书店发现一封') &&
+            document.querySelectorAll(
+              '#inspiration-story-generated [data-story-type]'
+            ).length === 4
+        )
+      })
+      assert.equal(await page.isDisabled('#inspiration-generate'), false)
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Array.from(
+            document.querySelectorAll(
+              '#inspiration-cast-preview .story-cast-chip'
+            )
+          ).map((node) => node.getAttribute('data-cast-id'))
+        ),
+        [firstAgent.id, secondAgent.id]
+      )
+
+      const segmentsBeforeNextRound = await page.locator(
+        '#inspiration-story-generated [data-story-type]'
+      ).count()
+      await page.click('#inspiration-generate')
+      await page.waitForFunction(
+        (before) => {
+          const generate = document.getElementById('inspiration-generate')
+          const stop = document.getElementById('inspiration-stop')
+          const blocks = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          ).length
+          return Boolean(
+            generate &&
+              !generate.hidden &&
+              generate.disabled === false &&
+              stop &&
+              stop.hidden &&
+              blocks > before
+          )
+        },
+        segmentsBeforeNextRound,
+        { timeout: 20000 }
+      )
+      await waitFor(
+        () => {
+          const entry = historyIndex().threads.find(
+            (thread) => thread.id === saved.historyId
+          )
+          return entry && entry.messageCount > 4
+        },
+        '继续续写更新同一条历史记录'
+      )
+      const continuedThreads = historyIndex().threads.filter(
+        (thread) => thread.kind === 'inspiration'
+      )
+      assert.equal(continuedThreads.length, 1)
+      assert.equal(continuedThreads[0].id, saved.historyId)
+      assert.ok(continuedThreads[0].messageCount > 4)
+
+      const markdownPath = path.join(runRoot, 'inspiration-story.md')
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+      }, markdownPath)
+      await page.click('#inspiration-export')
+      await waitFor(
+        () => fs.existsSync(markdownPath) && fs.statSync(markdownPath).size > 0,
+        '创作灵感 Markdown 导出'
+      )
+      const markdown = fs.readFileSync(markdownPath, 'utf8')
+      assert.match(markdown, /^# /)
+      assert.match(markdown, /## 前文概要/)
+      assert.ok(markdown.includes(priorText))
+      assert.match(markdown, /## 小说提纲/)
+      assert.ok(markdown.includes(outlineText))
+      assert.match(markdown, /## 续写/)
+      assert.ok(markdown.includes('雨夜的旧书店'))
+      assert.ok(markdown.includes(firstAgent.name))
+      assert.ok(markdown.includes(secondAgent.name))
+      assert.match(markdown, /^\*\*.+\*\*：/m)
+      assert.ok(markdown.includes('那封信在灯下'))
+
+      const inspirationThreadsBeforeDelete = historyIndex().threads.filter(
+        (thread) => thread.kind === 'inspiration'
+      )
+      assert.equal(inspirationThreadsBeforeDelete.length, 1)
+      await page.click('#inspiration-history-open')
+      await page.waitForSelector('.history-modal')
+      await page.evaluate(() => {
+        window.__inspirationHistoryModal =
+          document.querySelector('.history-modal')
+      })
+      const inspirationItemsBeforeDelete = await page
+        .locator('.history-item')
+        .count()
+      assert.ok(inspirationItemsBeforeDelete >= 1)
+      await page.locator('.history-item__delete').first().click()
+      await page.waitForFunction(
+        (expected) => {
+          const modal = document.querySelector('.history-modal')
+          const preview = document.getElementById('inspiration-prior-preview')
+          const outlinePreview = document.getElementById(
+            'inspiration-outline-preview'
+          )
+          const blocks = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          ).length
+          return Boolean(
+            modal &&
+              modal === window.__inspirationHistoryModal &&
+              modal.isConnected &&
+              document.querySelectorAll('.history-item').length ===
+                expected &&
+              document.querySelector('.history-empty') &&
+              preview &&
+              preview.textContent.includes('尚未填写前文') &&
+              outlinePreview &&
+              outlinePreview.textContent.includes('尚未填写小说提纲') &&
+              blocks === 0
+          )
+        },
+        inspirationItemsBeforeDelete - 1,
+        { timeout: 10000 }
+      )
+      await waitFor(
+        () =>
+          !historyIndex().threads.some(
+            (thread) => thread.kind === 'inspiration'
+          ),
+        '删除创作灵感历史记录'
+      )
+      await waitFor(
+        () => {
+          const draft = readJson(inspirationPath)
+          return draft.historyId === '' && draft.outline === ''
+        },
+        '删除当前故事后清除历史关联和小说提纲'
+      )
+      await page.click('.history-modal [data-history-close]')
+      await page.waitForSelector('.history-modal', { state: 'detached' })
+    })
+
     await step('删除智能体时保留历史话题', async () => {
       const agentsBefore = readJson(path.join(dataDir, 'agents.json'))
       const removedId = agentsBefore[0].id
@@ -477,6 +1226,15 @@ async function main() {
       await page.click('[data-nav="chat"]')
       await page.waitForSelector('#chat-input')
       assert.equal(await page.isDisabled('#chat-input'), true)
+
+      await page.click('[data-nav="inspiration"]')
+      await page.waitForSelector('.page--inspiration')
+      await page.waitForSelector('#inspiration-prior-trigger')
+      assert.equal(await page.isDisabled('#inspiration-generate'), true)
+      assert.match(
+        await page.textContent('#inspiration-console-alert'),
+        /还没有配置 DeepSeek API Key/
+      )
     })
 
     await step('阻止顶层导航到外部页面', async () => {

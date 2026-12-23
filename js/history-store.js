@@ -18,21 +18,18 @@
 
   function cloneMessages(messages) {
     if (!Array.isArray(messages)) return []
-    return messages.map((message) =>
-      message.agentId
-        ? {
-            id: message.id,
-            agentId: message.agentId,
-            content: message.content,
-            createdAt: message.createdAt
-          }
-        : {
-            id: message.id,
-            role: message.role,
-            content: message.content,
-            createdAt: message.createdAt
-          }
-    )
+    return messages.map((message) => {
+      const copy = {
+        id: message.id,
+        content: message.content,
+        createdAt: message.createdAt
+      }
+      if (message.role) copy.role = message.role
+      if (message.agentId) copy.agentId = message.agentId
+      if (message.type) copy.type = message.type
+      if (message.agent) copy.agent = { ...message.agent }
+      return copy
+    })
   }
 
   function normalizeThreadList(value) {
@@ -41,7 +38,9 @@
       (thread) =>
         thread &&
         typeof thread.id === 'string' &&
-        (thread.kind === 'single' || thread.kind === 'duet')
+        (thread.kind === 'single' ||
+          thread.kind === 'duet' ||
+          thread.kind === 'inspiration')
     )
   }
 
@@ -116,6 +115,16 @@
     }
   }
 
+  async function getThreadRecord(id) {
+    if (typeof id !== 'string' || !id) throw new Error('话题 id 无效。')
+    const result = await window.echo.history.get(id)
+    if (result && result.thread) upsert(result.thread)
+    if (Array.isArray(result && result.messages)) {
+      messageCache.set(id, cloneMessages(result.messages))
+    }
+    return result
+  }
+
   /** 新建或更新话题；第一次单聊保存会从空索引里创建话题。 */
   function saveThread(id, payload) {
     const nextPayload = Object.assign({}, payload)
@@ -170,6 +179,7 @@
     init,
     list,
     getThread,
+    getThreadRecord,
     peekThread,
     saveThread,
     renameThread,

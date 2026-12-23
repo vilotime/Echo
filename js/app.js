@@ -13,6 +13,7 @@
   const state = {
     agents: [],
     settings: null,
+    inspiration: null,
     page: 'chat',
     view: null,
     pendingCreateAgent: false
@@ -27,6 +28,12 @@
       },
       get settings() {
         return state.settings
+      },
+      get inspiration() {
+        return state.inspiration
+      },
+      setInspiration(inspiration) {
+        state.inspiration = inspiration
       },
       setAgents(agents) {
         state.agents = Array.isArray(agents) ? agents : []
@@ -207,13 +214,15 @@
     }
 
     try {
-      const [agents, settings, threads] = await Promise.all([
+      const [agents, settings, threads, inspiration] = await Promise.all([
         window.echo.agents.list(),
         window.echo.settings.get(),
-        window.echo.history.list()
+        window.echo.history.list(),
+        window.echo.inspiration.get()
       ])
       state.agents = Array.isArray(agents) ? agents : []
       state.settings = settings
+      state.inspiration = inspiration || null
       if (window.EchoTheme) window.EchoTheme.apply(settings.theme)
       Echo.historyStore.init(threads)
       state.page = 'chat'

@@ -33,7 +33,7 @@
     const element = document.createElement('div')
     element.className = 'page page--agents'
     element.innerHTML =
-      '<header class="page-head">' +
+      '<header class="page-head page-head--compact">' +
       '  <div>' +
       '    <p class="eyebrow">AGENT LIBRARY · 你的角色库</p>' +
       '    <h1>智能体库</h1>' +

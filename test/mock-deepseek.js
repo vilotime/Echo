@@ -46,6 +46,46 @@ function createMockServer() {
     const nameMatch = systemText.match(/你正在扮演一个真实的人：「([^」]+)」/)
     const name = nameMatch ? nameMatch[1] : '测试智能体'
     const isDuet = systemText.includes('进行一场双人对话')
+    const lastUser = messages.filter((item) => item.role === 'user').pop()
+    const lastUserText = lastUser ? String(lastUser.content || '') : ''
+    if (systemText.includes('你是小说旁白')) {
+      if (lastUserText.includes('写下一幕的场景与开场旁白')) {
+        return (
+          '雨夜的旧书店里只亮着一盏暖黄的灯，潮湿的木门在风里轻轻碰了一下。\n\n' +
+          '柜台后的影子没有抬头，只把一只旧茶杯推到桌边。'
+        )
+      }
+      return '那封信在灯下露出一角泛黄的纸，窗外忽然传来脚步声。'
+    }
+    if (systemText.includes('你是小说续写的内部调度')) {
+      const storyPart =
+        lastUserText
+          .split('【已有小说内容】')[1]
+          ?.split('【本轮出场角色（使用编号）】')[0] || ''
+      const castPart =
+        lastUserText
+          .split('【本轮出场角色（使用编号）】')[1]
+          ?.split('【调度任务】')[0] || ''
+      const dialogueCount = storyPart
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => /^【.+】$/.test(line))
+        .filter((line) => line !== '【场景】' && line !== '【旁白】').length
+      const castCount = (castPart.match(/^\d+\.\s/gm) || []).length
+      if (!castCount || dialogueCount >= 2) return '结束'
+      if (dialogueCount === 0) return String(castCount >= 2 ? 2 : 1)
+      return '1'
+    }
+    if (systemText.includes('你正在参与一部小说的续写')) {
+      const actorMatch = systemText.match(/扮演小说里的角色「([^」]+)」/)
+      const actorName = actorMatch ? actorMatch[1] : '角色'
+      return (
+        '我是' +
+        actorName +
+        '。\n\n这件事，\n我得亲自确认。\n\n【角色设定】\n' +
+        '这段文字不应该出现在角色台词里。'
+      )
+    }
     const count = state.requests.filter((item) => item.mode === 'chat').length
     if (isDuet) {
       return '我是' + name + '，第' + count + '句测试台词。'
