@@ -1319,7 +1319,7 @@
         body +
         '  </div>' +
         '  <footer class="modal-foot">' +
-        '    <p class="hint">点击记录会载入当前工作区，可以继续续写；删除后无法恢复。</p>' +
+        //'    <p class="hint">点击记录会载入当前工作区，可以继续续写；删除后无法恢复。</p>' +
         '    <div class="modal-foot__actions">' +
         '      <button class="btn btn-soft" type="button" data-history-new>新建故事</button>' +
         '      <button class="btn btn-ghost" type="button" data-history-close>关闭</button>' +

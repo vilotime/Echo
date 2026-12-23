@@ -2032,7 +2032,7 @@ async function main() {
       await page.screenshot({ path: path.join(shotsDir, '06-duet-ended.png') })
     })
 
-    await step('双人剧场：历史场次保存并只读回放', async () => {
+    await step('双人剧场：历史记录保存并只读回放', async () => {
       await waitFor(
         () =>
           historyIndex().threads.some(
@@ -2050,6 +2050,11 @@ async function main() {
 
       await page.click('#duet-history-open')
       await page.waitForSelector('.history-modal')
+      assert.equal(
+        await page.textContent('#duet-history-title'),
+        '历史记录',
+        '双人剧场历史弹窗标题应为历史记录'
+      )
       await page.waitForTimeout(350)
       const historyModalSize = await page.evaluate(() => {
         const modal = document.querySelector('.history-modal')
@@ -2063,7 +2068,7 @@ async function main() {
       })
       assert.ok(
         historyModalSize.height >= historyModalSize.innerHeight - 70,
-        '历史场次悬浮框应纵向铺满可用高度'
+        '历史记录悬浮框应纵向铺满可用高度'
       )
       assert.ok(historyModalSize.top <= 35)
       assert.ok(historyModalSize.bottom >= historyModalSize.innerHeight - 35)
@@ -2094,7 +2099,7 @@ async function main() {
       assert.equal(historyState.startDisabled, true)
       assert.match(historyState.startLabel, /历史回放中/)
       assert.equal(historyState.summaryHidden, false)
-      assert.match(historyState.banner, /正在查看历史场次/)
+      assert.match(historyState.banner, /正在查看历史记录/)
       assert.ok(historyState.lines >= 3)
 
       await page.click('#duet-history-open')
@@ -2102,7 +2107,7 @@ async function main() {
         () =>
           document
             .getElementById('duet-history-open')
-            .textContent.includes('历史场次') &&
+            .textContent.includes('历史记录') &&
           document.getElementById('duet-start').disabled === false
       )
     })
@@ -2168,7 +2173,7 @@ async function main() {
       assert.equal(
         await page.locator('.history-modal').count(),
         1,
-        '删除历史场次后应保留原弹窗，不应关闭再重新弹窗'
+        '删除历史记录后应保留原弹窗，不应关闭再重新弹窗'
       )
       await page.click('.history-modal [data-history-close]')
       await page.waitForSelector('.history-modal', { state: 'detached' })

@@ -18,7 +18,7 @@
         ? '<div class="page-actions">' +
           '<button class="btn btn-ghost btn-small" type="button" id="duet-history-open">' +
           Echo.icon('history', 15) +
-          '<span>历史场次</span></button>' +
+          '<span>历史记录</span></button>' +
           '</div>'
         : '') +
       '</header>'
@@ -252,7 +252,7 @@
         parts.push(
           '<div class="inline-banner inline-banner--info">' +
             Echo.icon('history', 16) +
-            '<span>正在查看历史场次：' +
+            '<span>正在查看历史记录：' +
             Echo.escapeHtml(historyThread ? historyThread.title : '') +
             '</span>' +
             '<button class="text-btn" type="button" data-console-action="history-back">返回当前舞台</button>' +
@@ -289,7 +289,7 @@
       historyButton.innerHTML =
         Echo.icon(historyViewing ? 'refresh' : 'history', 15) +
         '<span>' +
-        (historyViewing ? '返回当前舞台' : '历史场次') +
+        (historyViewing ? '返回当前舞台' : '历史记录') +
         '</span>'
     }
 
@@ -539,7 +539,7 @@
       summaryEl.textContent = message
     }
 
-    /* -------------------------- 历史场次 -------------------------- */
+    /* -------------------------- 历史记录 -------------------------- */
 
     function historyStatusText(thread) {
       if (!thread) return ''
@@ -683,7 +683,7 @@
         await Echo.historyStore.refresh()
       } catch (error) {
         historyOpening = false
-        Echo.toast('读取历史场次失败：' + Echo.errorMessage(error), 'error')
+        Echo.toast('读取历史记录失败：' + Echo.errorMessage(error), 'error')
         return
       }
       historyOpening = false
@@ -706,7 +706,7 @@
         '  <header class="modal-head">' +
         '    <div>' +
         '      <p class="eyebrow">ARCHIVE</p>' +
-        '      <h2 id="duet-history-title">历史场次</h2>' +
+        '      <h2 id="duet-history-title">历史记录</h2>' +
         '    </div>' +
         '    <button class="icon-btn" type="button" data-history-close aria-label="关闭">' +
         Echo.icon('close') +
@@ -716,7 +716,7 @@
         body +
         '  </div>' +
         '  <footer class="modal-foot">' +
-        '    <p class="hint">历史场次只读回放，不会恢复计时器。</p>' +
+        //'    <p class="hint">历史记录只读回放，不会恢复计时器。</p>' +
         '    <div class="modal-foot__actions">' +
         '      <button class="btn btn-ghost" type="button" data-history-close>关闭</button>' +
         '    </div>' +
@@ -743,7 +743,7 @@
           enterHistory(thread, messages)
         } catch (error) {
           button.disabled = false
-          Echo.toast('打开历史场次失败：' + Echo.errorMessage(error), 'error')
+          Echo.toast('打开历史记录失败：' + Echo.errorMessage(error), 'error')
         }
       }
 
@@ -755,7 +755,7 @@
           .find((item) => item.id === id && item.kind === 'duet')
         if (!thread) return
         const confirmed = await Echo.confirm(
-          '删除历史场次「' +
+          '删除历史记录「' +
             thread.title +
             '」？\n\n这会删除本机保存的这场对白，无法恢复。'
         )
@@ -786,7 +786,7 @@
           }
         } catch (error) {
           button.disabled = false
-          Echo.toast('删除历史场次失败：' + Echo.errorMessage(error), 'error')
+          Echo.toast('删除历史记录失败：' + Echo.errorMessage(error), 'error')
         }
       }
 
@@ -880,7 +880,7 @@
         .catch((error) => {
           if (viewDestroyed) return
           const message =
-            '历史场次保存失败：' + Echo.errorMessage(error) +
+            '历史记录保存失败：' + Echo.errorMessage(error) +
             '。请检查本机数据目录是否可写。'
           if (recordError === message) return
           recordError = message
@@ -1283,7 +1283,7 @@
       } catch (error) {
         starting = false
         if (viewDestroyed) return
-        void Echo.notice('创建历史场次失败：' + Echo.errorMessage(error), 'error')
+        void Echo.notice('创建历史记录失败：' + Echo.errorMessage(error), 'error')
         return
       }
 
