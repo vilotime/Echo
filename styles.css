@@ -3417,15 +3417,6 @@ dialog.notice-dialog::backdrop {
   font-weight: 600;
 }
 
-.story-status {
-  min-height: 1.7em;
-  padding-bottom: 3px;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.6;
-  text-align: right;
-}
-
 .story-scroll {
   display: flex;
   flex: 1 1 auto;
@@ -3482,17 +3473,11 @@ dialog.notice-dialog::backdrop {
   gap: 8px;
 }
 
-.story-block__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .story-streaming {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
+  gap: 18px;
 }
 
 .story-streaming .story-prose > .typing-dots {
@@ -3502,16 +3487,6 @@ dialog.notice-dialog::backdrop {
   padding: 0;
 }
 
-.story-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--accent-deep);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-}
-
 .story-prose {
   margin: 0;
   color: var(--text);
@@ -3519,6 +3494,18 @@ dialog.notice-dialog::backdrop {
   font-size: 15px;
   line-height: 1.95;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.story-prose--paragraphs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  white-space: normal;
+}
+
+.story-prose--paragraphs > p {
+  margin: 0;
   white-space: pre-wrap;
 }
 
@@ -3540,6 +3527,32 @@ dialog.notice-dialog::backdrop {
   display: flex;
   justify-content: flex-end;
   margin-top: -4px;
+}
+
+.story-divider {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.story-divider::before,
+.story-divider::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.story-divider__mark {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--accent);
+  border-radius: 1px;
+  background: var(--accent-soft);
+  opacity: 0.8;
+  transform: rotate(45deg);
 }
 
 .story-dialogue {

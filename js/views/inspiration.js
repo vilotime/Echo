@@ -263,6 +263,59 @@
     }
   }
 
+  function proseParagraphs(value) {
+    return String(value == null ? '' : value)
+      .split(/\n\s*\n+/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+  }
+
+  function storyProseMarkup(value) {
+    return proseParagraphs(value)
+      .map(
+        (part) =>
+          '<p class="story-paragraph">' + Echo.escapeHtml(part) + '</p>'
+      )
+      .join('')
+  }
+
+  function streamingParagraphMarkup(value) {
+    return (
+      '<p class="story-paragraph" data-streaming-paragraph>' +
+      (value ? Echo.escapeHtml(value) : typingDots()) +
+      '</p>'
+    )
+  }
+
+  function updateStreamingProse(container, value) {
+    const paragraphs = proseParagraphs(value)
+    const nodes = Array.from(
+      container.querySelectorAll('[data-streaming-paragraph]')
+    )
+    if (!paragraphs.length) {
+      if (nodes.length) {
+        nodes[0].innerHTML = typingDots()
+        for (let i = nodes.length - 1; i > 0; i -= 1) nodes[i].remove()
+      } else {
+        container.innerHTML = streamingParagraphMarkup('')
+      }
+      return
+    }
+    while (nodes.length > paragraphs.length) nodes.pop().remove()
+    while (nodes.length < paragraphs.length) {
+      const paragraph = document.createElement('p')
+      paragraph.className = 'story-paragraph'
+      paragraph.setAttribute('data-streaming-paragraph', '')
+      container.appendChild(paragraph)
+      nodes.push(paragraph)
+    }
+    paragraphs.forEach((part, index) => {
+      if (nodes[index].textContent !== part) {
+        nodes[index].textContent = part
+      }
+    })
+  }
+
   function storySegmentMarkup(segment, activeAgents) {
     const id = Echo.escapeHtml(segment.id)
     if (segment.type === 'dialogue') {
@@ -285,7 +338,6 @@
         '</div>'
       )
     }
-    const label = '旁白'
     return (
       '<section class="story-block story-block--' +
       segment.type +
@@ -294,13 +346,18 @@
       '" data-story-type="' +
       segment.type +
       '">' +
-      '<span class="story-label">' +
-      label +
-      '</span>' +
-      '<div class="story-prose">' +
-      Echo.escapeHtml(segment.content) +
+      '<div class="story-prose story-prose--paragraphs">' +
+      storyProseMarkup(segment.content) +
       '</div>' +
       '</section>'
+    )
+  }
+
+  function storyDividerMarkup() {
+    return (
+      '<div class="story-divider" aria-hidden="true">' +
+      '<span class="story-divider__mark"></span>' +
+      '</div>'
     )
   }
 
@@ -448,7 +505,6 @@
       '        <p class="eyebrow">MANUSCRIPT</p>' +
       '        <h2>续写现场</h2>' +
       '      </div>' +
-      '      <span class="story-status" id="inspiration-status" role="status" aria-live="polite"></span>' +
       '    </div>' +
       '    <div class="story-scroll" id="inspiration-story-scroll" tabindex="0">' +
       '      <div class="story-empty" id="inspiration-story-empty">' +
@@ -485,7 +541,6 @@
     const storyEmpty = element.querySelector('#inspiration-story-empty')
     const storyGenerated = element.querySelector('#inspiration-story-generated')
     const storyPending = element.querySelector('#inspiration-pending')
-    const statusEl = element.querySelector('#inspiration-status')
 
     let busy = false
     let pending = null
@@ -496,7 +551,6 @@
     let saveChain = Promise.resolve()
     let saveFailureShown = false
     let historySaveFailureShown = false
-    let statusMessage = ''
     let historyOverlay = null
     let historyOverlayKeydown = null
     let historyPreviousFocus = null
@@ -586,11 +640,6 @@
       }
     }
 
-    function setStatus(message) {
-      statusMessage = message || ''
-      if (statusEl) statusEl.textContent = statusMessage
-    }
-
     function scrollStoryToBottom() {
       if (!storyScroll) return
       storyScroll.scrollTop = storyScroll.scrollHeight
@@ -623,25 +672,29 @@
 
     function renderGenerated() {
       const rounds = storyRoundRanges(segments)
+      const lastRoundIndex = rounds.length - 1
       storyGenerated.innerHTML = rounds
         .map((round, index) => {
           return (
+            (index > 0 ? storyDividerMarkup() : '') +
             '<div class="story-round" data-story-round="' +
             index +
             '">' +
             round.segments
               .map((segment) => storySegmentMarkup(segment, activeAgents))
               .join('') +
-            '<div class="story-round__actions">' +
-            '<button class="btn btn-ghost btn-small story-regenerate" type="button" data-story-regenerate="' +
-            index +
-            '" aria-label="重新生成续写第 ' +
-            (index + 1) +
-            ' 幕">' +
-            Echo.icon('refresh', 14) +
-            '<span>重新生成续写</span>' +
-            '</button>' +
-            '</div>' +
+            (index === lastRoundIndex
+              ? '<div class="story-round__actions">' +
+                '<button class="btn btn-ghost btn-small story-regenerate" type="button" data-story-regenerate="' +
+                index +
+                '" aria-label="重新生成续写第 ' +
+                (index + 1) +
+                ' 幕">' +
+                Echo.icon('refresh', 14) +
+                '<span>重新生成续写</span>' +
+                '</button>' +
+                '</div>'
+              : '') +
             '</div>'
           )
         })
@@ -673,17 +726,20 @@
           '</div>'
         )
       }
-      const label = '旁白'
+      const paragraphs = proseParagraphs(text)
+      const pendingDivider =
+        pending.type === 'scene' && segments.length > 0
+          ? storyDividerMarkup()
+          : ''
       return (
+        pendingDivider +
         '<section class="story-block story-block--' +
         pending.type +
         ' msg--streaming">' +
-        '<div class="story-block__head">' +
-        '<span class="story-label">' +
-        label +
-        '</span><em class="typing-label">正在写旁白…</em></div>' +
-        '<div class="story-prose" data-streaming-bubble>' +
-        (text ? Echo.escapeHtml(text) : typingDots()) +
+        '<div class="story-prose story-prose--paragraphs" data-streaming-bubble>' +
+        (paragraphs.length
+          ? paragraphs.map((part) => streamingParagraphMarkup(part)).join('')
+          : streamingParagraphMarkup('')) +
         '</div>' +
         '</section>'
       )
@@ -709,8 +765,12 @@
         renderPending()
         return
       }
-      if (pending.text) bubble.textContent = pending.text
-      else bubble.innerHTML = typingDots()
+      if (pending.type === 'dialogue') {
+        if (pending.text) bubble.textContent = pending.text
+        else bubble.innerHTML = typingDots()
+      } else {
+        updateStreamingProse(bubble, pending.text)
+      }
       scrollStoryToBottom()
     }
 
@@ -1181,7 +1241,6 @@
 
     async function chooseNextActor(run, cast, turnCount, contextSegments) {
       if (run.aborted) return null
-      setStatus('正在根据旁白决定下一位发言的角色…')
       const result = await requestAi(run, {
         messages: Echo.prompts.buildInspirationDirectorMessages({
           priorText,
@@ -1252,9 +1311,6 @@
       }
       pending = state
       renderPending()
-      if (type === 'scene') setStatus('旁白正在写下一幕…')
-      else if (type === 'narration') setStatus('旁白正在收束这一幕…')
-      else setStatus('「' + actor.name + '」正在接话…')
 
       const payload = {
         messages: buildMessagesFor(type, actor, cast, contextSegments),
@@ -1341,7 +1397,6 @@
       generation = run
       busy = true
       clearErrors()
-      setStatus(isRegenerate ? '正在重新生成这一幕…' : '正在续写这一幕…')
       if (isRegenerate) {
         renderGenerated()
         scheduleSave()
@@ -1410,13 +1465,6 @@
         if (!destroyed) {
           busy = false
           renderPending()
-          setStatus(
-            aborted
-              ? '已停止续写'
-              : failure
-                ? '续写中断'
-                : '这一幕写完了'
-          )
           syncControls()
           scrollStoryToBottom()
           if (failure && !aborted) {
@@ -1511,7 +1559,6 @@
       clearErrors()
       renderPending()
       renderGenerated()
-      setStatus('')
       syncControls()
     }
 
@@ -1538,7 +1585,6 @@
       if (pending) cancelPendingReveal(pending)
       pending = null
       clearErrors()
-      setStatus('')
       renderPending()
       renderGenerated()
       syncControls()
@@ -1986,7 +2032,6 @@
         if (destroyed || !priorModalInput) return
         priorText = priorModalInput.value
         setPriorInvalid('')
-        setStatus('')
         syncControls()
         scheduleSave()
       })
@@ -2150,7 +2195,6 @@
       if (!checkbox.checked && currentIndex !== -1) castIds.splice(currentIndex, 1)
       sortCastIds()
       setCastInvalid('')
-      setStatus('')
       renderPending()
       syncControls()
       scheduleSave()
@@ -2259,7 +2303,6 @@
     renderGenerated()
     renderPending()
     renderConsoleAlert()
-    setStatus('')
     syncControls()
     if (castPruned || historyIdPruned) scheduleSave()
     if (!pendingNewStory && !historyId && segments.length > 0) {

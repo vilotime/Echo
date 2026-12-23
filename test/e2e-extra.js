@@ -594,11 +594,13 @@ async function main() {
       await page.waitForFunction(
         () => {
           const bubble = document.querySelector(
-            '#inspiration-pending [data-streaming-bubble]'
+            '#inspiration-pending .story-prose[data-streaming-bubble]'
           )
           const generate = document.getElementById('inspiration-generate')
           return Boolean(
             bubble &&
+              bubble.querySelectorAll('[data-streaming-paragraph]').length >=
+                2 &&
               bubble.textContent.trim() &&
               generate &&
               generate.hidden
@@ -607,6 +609,35 @@ async function main() {
         null,
         { timeout: 15000 }
       )
+      const streamingProse = await page.evaluate(() => {
+        const bubble = document.querySelector(
+          '#inspiration-pending .story-prose--paragraphs'
+        )
+        return {
+          gap: bubble ? getComputedStyle(bubble).rowGap : '',
+          paragraphs: bubble
+            ? bubble.querySelectorAll('[data-streaming-paragraph]').length
+            : 0,
+          labelCount: document.querySelectorAll(
+            '#inspiration-pending .story-label'
+          ).length,
+          blockHeadCount: document.querySelectorAll(
+            '#inspiration-pending .story-block__head'
+          ).length,
+          dividerCount: document.querySelectorAll(
+            '#inspiration-pending .story-divider'
+          ).length
+        }
+      })
+      assert.ok(
+        Number.parseFloat(streamingProse.gap) > 0 &&
+          Number.parseFloat(streamingProse.gap) < 12,
+        '输出过程中旁白段与段之间应保留间距'
+      )
+      assert.ok(streamingProse.paragraphs >= 2, '流式旁白应按段落渲染')
+      assert.equal(streamingProse.labelCount, 0, '流式旁白不应显示标签')
+      assert.equal(streamingProse.blockHeadCount, 0, '流式旁白不应显示头部提示')
+      assert.equal(streamingProse.dividerCount, 0, '第一幕前不应显示分隔线')
       await page.waitForFunction(
         () => {
           const bubble = document.querySelector(
@@ -620,15 +651,15 @@ async function main() {
       await page.waitForFunction(
         () => {
           const generate = document.getElementById('inspiration-generate')
-          const status = document.getElementById('inspiration-status')
+          const stop = document.getElementById('inspiration-stop')
           const blocks = document.querySelectorAll(
             '#inspiration-story-generated [data-story-type]'
           )
           return Boolean(
             generate &&
               !generate.hidden &&
-              status &&
-              status.textContent === '这一幕写完了' &&
+              stop &&
+              stop.hidden &&
               blocks.length === 4
           )
         },
@@ -659,28 +690,29 @@ async function main() {
             bubble: node.querySelector('.bubble').textContent,
             hasBubble: Boolean(node.querySelector('.bubble'))
           })),
-          sceneLabel: scene
-            ? scene.querySelector('.story-label').textContent.trim()
+          sceneParagraphs: scene
+            ? scene.querySelectorAll('.story-prose > p').length
+            : 0,
+          sceneParagraphGap: scene
+            ? getComputedStyle(scene.querySelector('.story-prose')).rowGap
             : '',
-          sceneLabelBefore: scene
-            ? getComputedStyle(
-                scene.querySelector('.story-label'),
-                '::before'
-              ).content
-            : '',
+          labelCount: document.querySelectorAll(
+            '#inspiration-story-generated .story-label'
+          ).length,
+          blockHeadCount: document.querySelectorAll(
+            '#inspiration-story-generated .story-block__head'
+          ).length,
+          statusExists: Boolean(
+            document.getElementById('inspiration-status') ||
+              document.querySelector('.story-status')
+          ),
+          dividerCount: document.querySelectorAll(
+            '#inspiration-story-generated .story-divider'
+          ).length,
           sceneText: scene
             ? scene.querySelector('.story-prose').textContent
             : '',
           sceneHasBubble: Boolean(scene && scene.querySelector('.bubble')),
-          narrationLabel: narration
-            ? narration.querySelector('.story-label').textContent.trim()
-            : '',
-          narrationLabelBefore: narration
-            ? getComputedStyle(
-                narration.querySelector('.story-label'),
-                '::before'
-              ).content
-            : '',
           narrationText: narration
             ? narration.querySelector('.story-prose').textContent
             : '',
@@ -695,10 +727,16 @@ async function main() {
         'dialogue',
         'narration'
       ])
-      assert.equal(rendered.sceneLabel, '旁白')
-      assert.equal(rendered.narrationLabel, '旁白')
-      assert.equal(rendered.sceneLabelBefore, 'none', '旁白标签前不应再显示横线')
-      assert.equal(rendered.narrationLabelBefore, 'none', '旁白标签前不应再显示横线')
+      assert.equal(rendered.labelCount, 0, '旁白段落不应再显示「旁白」标签')
+      assert.equal(rendered.blockHeadCount, 0, '旁白段落不应再显示头部提示')
+      assert.equal(rendered.statusExists, false, '右上角不应显示生成状态提示')
+      assert.equal(rendered.dividerCount, 0, '只有一幕时不应显示幕间分隔线')
+      assert.equal(rendered.sceneParagraphs, 2, '旁白应按段落渲染')
+      assert.ok(
+        Number.parseFloat(rendered.sceneParagraphGap) > 0 &&
+          Number.parseFloat(rendered.sceneParagraphGap) < 12,
+        '旁白段与段之间的距离应更紧凑'
+      )
       assert.equal(rendered.sceneHasBubble, false)
       assert.equal(rendered.narrationHasBubble, false)
       assert.match(rendered.sceneText, /雨夜的旧书店/)
@@ -1087,6 +1125,23 @@ async function main() {
       ).count()
       await page.click('#inspiration-generate')
       await page.waitForFunction(
+        () => {
+          const pending = document.getElementById('inspiration-pending')
+          const rounds = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
+          return Boolean(
+            pending &&
+              !pending.hidden &&
+              pending.querySelector('.story-prose[data-streaming-bubble]') &&
+              pending.querySelector('.story-divider') &&
+              rounds.length === 1
+          )
+        },
+        null,
+        { timeout: 15000 }
+      )
+      await page.waitForFunction(
         (before) => {
           const generate = document.getElementById('inspiration-generate')
           const stop = document.getElementById('inspiration-stop')
@@ -1132,7 +1187,8 @@ async function main() {
         )
         return Boolean(
           rounds.length === 2 &&
-            buttons.length === 2 &&
+            buttons.length === 1 &&
+            rounds[1].contains(buttons[0]) &&
             buttons.every(
               (button) =>
                 !button.disabled &&
@@ -1141,6 +1197,26 @@ async function main() {
             )
         )
       })
+      const dividerLayout = await page.evaluate(() => {
+        const container = document.getElementById('inspiration-story-generated')
+        const children = Array.from(container.children)
+        const dividerIndex = children.findIndex((child) =>
+          child.classList.contains('story-divider')
+        )
+        return {
+          count: children.filter((child) =>
+            child.classList.contains('story-divider')
+          ).length,
+          between: Boolean(
+            dividerIndex > 0 &&
+              children[dividerIndex - 1].matches('[data-story-round]') &&
+              children[dividerIndex + 1] &&
+              children[dividerIndex + 1].matches('[data-story-round]')
+          )
+        }
+      })
+      assert.equal(dividerLayout.count, 1, '两幕之间应只有一条分隔线')
+      assert.equal(dividerLayout.between, true, '分隔线应位于两幕之间')
       await page.evaluate(
         () =>
           new Promise((resolve) => {
@@ -1183,6 +1259,23 @@ async function main() {
         .locator('#inspiration-story-generated [data-story-regenerate]')
         .first()
         .click()
+      await page.waitForFunction(
+        () => {
+          const pending = document.getElementById('inspiration-pending')
+          const rounds = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
+          return Boolean(
+            pending &&
+              !pending.hidden &&
+              pending.querySelector('.story-prose[data-streaming-bubble]') &&
+              pending.querySelector('.story-divider') &&
+              rounds.length === 1
+          )
+        },
+        null,
+        { timeout: 15000 }
+      )
       await page.waitForSelector('#inspiration-stop:not([hidden])')
       assert.equal(
         await page.evaluate(() =>
@@ -1203,18 +1296,17 @@ async function main() {
         ).map((node) => node.getAttribute('data-story-id'))
       )
       assert.ok(
-        busySegmentIds.every((id) => !beforeRegenerate[0].includes(id)),
-        '点击重新生成后原幕内容应立即清空'
+        beforeRegenerate[0].every((id) => busySegmentIds.includes(id)),
+        '重新生成不应清空前面的幕'
       )
       assert.ok(
-        beforeRegenerate[1].every((id) => busySegmentIds.includes(id)),
-        '重新生成不应清空后面的幕'
+        beforeRegenerate[1].every((id) => !busySegmentIds.includes(id)),
+        '点击重新生成后最新幕内容应立即清空'
       )
       await page.waitForFunction(
         () => {
           const generate = document.getElementById('inspiration-generate')
           const stop = document.getElementById('inspiration-stop')
-          const status = document.getElementById('inspiration-status')
           const rounds = document.querySelectorAll(
             '#inspiration-story-generated [data-story-round]'
           )
@@ -1224,8 +1316,6 @@ async function main() {
               !generate.disabled &&
               stop &&
               stop.hidden &&
-              status &&
-              status.textContent === '这一幕写完了' &&
               rounds.length === 2
           )
         },
@@ -1239,8 +1329,13 @@ async function main() {
               '#inspiration-story-generated [data-story-regenerate]'
             )
           )
+          const rounds = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-round]'
+          )
           return (
-            buttons.length === 2 &&
+            buttons.length === 1 &&
+            rounds.length === 2 &&
+            rounds[1].contains(buttons[0]) &&
             buttons.every(
               (button) =>
                 !button.disabled &&
@@ -1250,7 +1345,7 @@ async function main() {
           )
         }),
         true,
-        '重新生成结束后按钮应重新显示'
+        '重新生成结束后按钮应重新显示且只保留最新一幕的按钮'
       )
       await page.evaluate(
         () =>
@@ -1290,15 +1385,25 @@ async function main() {
         )
       )
       assert.equal(afterRegenerate.length, 2)
-      assert.notDeepEqual(
+      assert.deepEqual(
         afterRegenerate[0],
         beforeRegenerate[0],
-        '目标幕应被重新生成的续写替换'
+        '重新生成不应改动前面的幕'
       )
-      assert.deepEqual(
+      assert.notDeepEqual(
         afterRegenerate[1],
         beforeRegenerate[1],
-        '重新生成不应删除后面的幕'
+        '最新幕应被重新生成的续写替换'
+      )
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.querySelectorAll(
+              '#inspiration-story-generated .story-divider'
+            ).length
+        ),
+        1,
+        '重新生成后两幕之间仍应保留分隔线'
       )
 
       const markdownPath = path.join(runRoot, 'inspiration-story.md')
