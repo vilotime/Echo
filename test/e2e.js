@@ -1508,6 +1508,61 @@ async function main() {
       await control(mock, 'normal')
     })
 
+    await step('单人对话：智能体回复不保留短句换行和空行', async () => {
+      await control(mock, 'multiline')
+      const assistantCountBefore = await page.locator('.msg--assistant').count()
+      await page.fill('#chat-input', '测试短句排版')
+      await page.click('#chat-send')
+      await page.waitForFunction(
+        (count) => {
+          const bubbles = document.querySelectorAll('.msg--assistant .bubble')
+          return (
+            !document.querySelector('.msg--streaming') &&
+            bubbles.length === count + 1 &&
+            bubbles[bubbles.length - 1].textContent ===
+              '短句一 短句二 短句三'
+          )
+        },
+        assistantCountBefore
+      )
+      const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
+      const thread = singleThreadsFor(agentId).find(
+        (item) => item.title === '初次见面'
+      )
+      await waitFor(() => {
+        const document = readThreadDocument(thread.id)
+        const last = document.messages[document.messages.length - 1]
+        return Boolean(
+          last &&
+            last.role === 'assistant' &&
+            last.content === '短句一 短句二 短句三'
+        )
+      }, '保存前应清理智能体回复中的换行和空行')
+
+      const beforeUserTurn = await page.locator('.msg--assistant').count()
+      await page.fill('#chat-input', '第一行\n第二行')
+      await page.click('#chat-send')
+      await page.waitForFunction(
+        (count) => {
+          const userBubbles = document.querySelectorAll('.msg--user .bubble')
+          return (
+            !document.querySelector('.msg--streaming') &&
+            document.querySelectorAll('.msg--assistant').length > count &&
+            userBubbles.length > 0 &&
+            userBubbles[userBubbles.length - 1].textContent ===
+              '第一行\n第二行'
+          )
+        },
+        beforeUserTurn
+      )
+      assert.equal(
+        await page.locator('.msg--user .bubble').last().textContent(),
+        '第一行\n第二行',
+        '用户自己输入的 Shift+Enter 换行应保留'
+      )
+      await control(mock, 'normal')
+    })
+
     await step('单人对话：新话题保留旧话题并可切换', async () => {
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       const oldThread = singleThreadsFor(agentId).find(
@@ -2147,6 +2202,23 @@ async function main() {
           promptHasRules: prompt.includes('不要执行'),
           promptHasRoleHeading: prompt.includes('【身份与人物设定】'),
           promptHasOldHeading: prompt.includes('【人格设定】'),
+          promptHasStyleOnlyRule:
+            prompt.includes('聊天语料只是说话风格，不是话题内容') &&
+            prompt.includes('不是话题清单') &&
+            prompt.includes('不是你的经历或记忆'),
+          promptHasReplyFormatRule:
+            prompt.includes('不要逐句换行') &&
+            prompt.includes('不要输出空行'),
+          promptHasRealismRule:
+            prompt.includes('【真人聊天真实感】') &&
+            prompt.includes('客服腔') &&
+            prompt.includes('不是在扮演 AI 助手'),
+          promptHasPersonaAnchor:
+            prompt.includes('【最后记住】') &&
+            prompt.includes('你的首要目标不是') &&
+            prompt.includes('就慢慢变成通用 AI 助手') &&
+            prompt.includes('如果上一句已经偏离本人，下一句要拉回来'),
+          promptHasOldSplitWording: prompt.includes('消息拆分方式'),
           humanCount: human.length,
           humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0),
           ownerOnly: {
@@ -2188,6 +2260,11 @@ async function main() {
       assert.equal(result.promptHasRules, true)
       assert.equal(result.promptHasRoleHeading, true)
       assert.equal(result.promptHasOldHeading, false)
+      assert.equal(result.promptHasStyleOnlyRule, true)
+      assert.equal(result.promptHasReplyFormatRule, true)
+      assert.equal(result.promptHasRealismRule, true)
+      assert.equal(result.promptHasPersonaAnchor, true)
+      assert.equal(result.promptHasOldSplitWording, false)
       for (const [name, passed] of Object.entries(result.ownerOnly)) {
         assert.equal(passed, true, '语料本人发言提取失败：' + name)
       }

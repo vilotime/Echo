@@ -57,6 +57,18 @@
     return value.slice(0, Math.max(0, maxLength - 1)) + '…'
   }
 
+  /**
+   * 智能体回复只保留自然段文本：把模型输出的短句换行、空行和多余空白折叠为空格。
+   * 仅用于 assistant / 双人对白；用户自己输入的消息（包括 Shift+Enter 换行）不经过这里。
+   */
+  function normalizeAssistantText(value) {
+    return String(value == null ? '' : value)
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t]*\n\s*/g, ' ')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim()
+  }
+
   function errorMessage(error) {
     const raw =
       error && typeof error.message === 'string'
@@ -626,6 +638,7 @@
     formatTime,
     formatClock,
     truncate,
+    normalizeAssistantText,
     errorMessage,
     confirm: confirmDialog,
     notice: noticeDialog,

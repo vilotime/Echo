@@ -1,9 +1,11 @@
 """Generate the Echo app icon (build/icon.png + build/icon.ico) and AppX tiles.
 
-Mirrors the in-app brand mark: an orange rounded square with three concentric
-echo rings. The MSIX/AppX tiles under build/appx are derived from the same mark
-so the Store package and the NSIS installer use identical branding. Requires
-Pillow (development-only dependency, not used at runtime).
+The rounded mark is used for the NSIS/macOS/Linux icon and for Windows shell
+assets where the icon is shown without a system plate. A fully opaque version
+is used for the Microsoft Store listing icon and StoreLogo, so Store compositing
+can never turn transparent corners into white/solid blocks.
+
+Requires Pillow (development-only dependency, not used at runtime).
 """
 
 from pathlib import Path
@@ -19,6 +21,12 @@ BOTTOM = (195, 86, 53)    # #c35635
 CREAM = (255, 246, 235)
 
 HERE = Path(__file__).resolve().parent
+APPX_DIR = HERE / "appx"
+STORE_DIR = HERE.parent / "store"
+
+ICO_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256]
+TARGET_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]
+SCALE_FACTORS = [1.25, 1.5, 2, 2.5, 3, 4]
 
 
 def gradient_rgba():
@@ -31,17 +39,19 @@ def gradient_rgba():
     return Image.fromarray(pixels, "RGBA")
 
 
-def main():
+def echo_artwork(rounded):
     gradient = gradient_rgba()
 
-    radius = round(300 / 1024 * WDIM)
-    mask = Image.new("L", (WDIM, WDIM), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [0, 0, WDIM - 1, WDIM - 1], radius=radius, fill=255
-    )
-
-    icon = Image.new("RGBA", (WDIM, WDIM), (0, 0, 0, 0))
-    icon.paste(gradient, (0, 0), mask)
+    if rounded:
+        radius = round(300 / 1024 * WDIM)
+        mask = Image.new("L", (WDIM, WDIM), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            [0, 0, WDIM - 1, WDIM - 1], radius=radius, fill=255
+        )
+        icon = Image.new("RGBA", (WDIM, WDIM), (0, 0, 0, 0))
+        icon.paste(gradient, (0, 0), mask)
+    else:
+        icon = gradient.copy()
 
     # Concentric rings, matching .brand-mark in styles.css (44px reference).
     overlay = Image.new("RGBA", (WDIM, WDIM), (0, 0, 0, 0))
@@ -66,33 +76,97 @@ def main():
     )
 
     icon = Image.alpha_composite(icon, overlay)
-    icon = icon.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+    return icon.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+
+
+def resize_tile(icon, width, height=None):
+    return icon.resize((width, height or width), Image.Resampling.LANCZOS)
+
+
+def wide_tile(icon, width, height):
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    side = min(width, height)
+    tile = resize_tile(icon, side)
+    canvas.alpha_composite(tile, ((width - side) // 2, (height - side) // 2))
+    return canvas
+
+
+def scaled_px(base, factor):
+    return int(base * factor + 0.5)
+
+
+def main():
+    rounded = echo_artwork(rounded=True)
+    opaque = echo_artwork(rounded=False)
 
     png_path = HERE / "icon.png"
     ico_path = HERE / "icon.ico"
-    icon.save(png_path, optimize=True)
-    icon.save(
+    rounded.save(png_path, optimize=True)
+    rounded.save(
         ico_path,
-        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+        sizes=[(size, size) for size in ICO_SIZES],
     )
 
-    # Required tiles for the Microsoft Store (MSIX/AppX) package. Use transparent
-    # canvases; the package's appx.backgroundColor supplies the surrounding color.
-    appx_dir = HERE / "appx"
-    appx_dir.mkdir(exist_ok=True)
-    for name, size in {
-        "StoreLogo.png": (50, 50),
-        "Square44x44Logo.png": (44, 44),
-        "Square150x150Logo.png": (150, 150),
-        "Wide310x150Logo.png": (310, 150),
-    }.items():
-        canvas = Image.new("RGBA", size, (0, 0, 0, 0))
-        side = min(size)
-        tile = icon.resize((side, side), Image.Resampling.LANCZOS)
-        canvas.alpha_composite(tile, ((size[0] - side) // 2, (size[1] - side) // 2))
-        canvas.save(appx_dir / name, optimize=True)
+    APPX_DIR.mkdir(exist_ok=True)
 
-    print("wrote", png_path, ico_path, "and", appx_dir)
+    # StoreLogo is shown in the Microsoft Store preview / store listing. Keep
+    # it fully opaque to avoid theme-dependent white corners when composited.
+    resize_tile(opaque, 50).save(APPX_DIR / "StoreLogo.png", optimize=True)
+    resize_tile(rounded, 44).save(APPX_DIR / "Square44x44Logo.png", optimize=True)
+    resize_tile(rounded, 150).save(
+        APPX_DIR / "Square150x150Logo.png", optimize=True
+    )
+    wide_tile(rounded, 310, 150).save(
+        APPX_DIR / "Wide310x150Logo.png", optimize=True
+    )
+
+    # Pre-scaled assets for Store and Windows shell display. The base assets
+    # above are the 100% versions; these are the intermediate/high-DPI variants.
+    for factor in SCALE_FACTORS:
+        suffix = ".scale-" + str(int(factor * 100 + 0.5))
+        resize_tile(opaque, scaled_px(50, factor)).save(
+            APPX_DIR / ("StoreLogo" + suffix + ".png"), optimize=True
+        )
+        resize_tile(rounded, scaled_px(44, factor)).save(
+            APPX_DIR / ("Square44x44Logo" + suffix + ".png"), optimize=True
+        )
+        resize_tile(rounded, scaled_px(150, factor)).save(
+            APPX_DIR / ("Square150x150Logo" + suffix + ".png"), optimize=True
+        )
+        wide_tile(
+            rounded,
+            scaled_px(310, factor),
+            scaled_px(150, factor),
+        ).save(APPX_DIR / ("Wide310x150Logo" + suffix + ".png"), optimize=True)
+
+    # Windows 10/11 use target-size app icons for the taskbar, search, and
+    # Start app list. Without the two unplated theme variants Windows puts its
+    # own solid plate behind the icon, which hides our rounded silhouette.
+    for size in TARGET_SIZES:
+        tile = resize_tile(rounded, size)
+        for suffix in ("", "_altform-unplated", "_altform-lightunplated"):
+            tile.save(
+                APPX_DIR
+                / ("Square44x44Logo.targetsize-" + str(size) + suffix + ".png"),
+                optimize=True,
+            )
+
+    # Partner Center's Store listing requires a 300x300 1:1 app tile icon.
+    # Upload this opaque copy so the dark-theme preview never fills transparent
+    # rounded corners with a solid color.
+    STORE_DIR.mkdir(exist_ok=True)
+    resize_tile(opaque, 300).save(
+        STORE_DIR / "listing-logo-300.png", optimize=True
+    )
+
+    print(
+        "wrote",
+        png_path,
+        ico_path,
+        APPX_DIR,
+        "and",
+        STORE_DIR / "listing-logo-300.png",
+    )
 
 
 if __name__ == "__main__":

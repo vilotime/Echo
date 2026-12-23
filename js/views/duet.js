@@ -939,9 +939,9 @@
           '>' +
           (isDraft
             ? message.text
-              ? Echo.escapeHtml(message.text)
+              ? Echo.escapeHtml(Echo.normalizeAssistantText(message.text))
               : dots()
-            : Echo.escapeHtml(message.content)) +
+            : Echo.escapeHtml(Echo.normalizeAssistantText(message.content))) +
           '</div>' +
           '</div>' +
           '</div>'
@@ -986,8 +986,9 @@
         renderTranscript()
         return
       }
-      if (draft.text) {
-        bubble.textContent = draft.text
+      const text = Echo.normalizeAssistantText(draft.text)
+      if (text) {
+        bubble.textContent = text
       } else {
         bubble.innerHTML = dots()
       }
@@ -1187,7 +1188,7 @@
           return
         }
 
-        const content = result.text.trim()
+        const content = Echo.normalizeAssistantText(result.text)
         if (!content) {
           finishRun(token, 'error', '智能体没有返回内容，对谈已停止。')
           return

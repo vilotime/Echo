@@ -261,7 +261,8 @@
           destroyed ||
           !input.isConnected ||
           input.disabled ||
-          loadingThreadId
+          loadingThreadId ||
+          renamingThreadId
         ) {
           return
         }
@@ -656,7 +657,7 @@
             Echo.formatTime(message.createdAt) +
             '</time></div>' +
             '<div class="bubble">' +
-            Echo.escapeHtml(message.content) +
+            Echo.escapeHtml(Echo.normalizeAssistantText(message.content)) +
             '</div>' +
             '</div>' +
             '</div>'
@@ -664,6 +665,9 @@
         })
         .join('')
 
+      const streamingText = showStreaming
+        ? Echo.normalizeAssistantText(streaming.text)
+        : ''
       const streamingHtml = showStreaming
         ? '<div class="msg msg--assistant msg--streaming">' +
           Echo.avatarMarkup(agent, 'sm') +
@@ -672,8 +676,8 @@
           Echo.escapeHtml(agent.name) +
           '</span><em class="typing-label">正在输入…</em></div>' +
           '<div class="bubble bubble--stream" data-streaming-bubble>' +
-          (streaming.text
-            ? Echo.escapeHtml(streaming.text)
+          (streamingText
+            ? Echo.escapeHtml(streamingText)
             : typingDots()) +
           '</div>' +
           '</div>' +
@@ -700,8 +704,9 @@
         renderMessages()
         return
       }
-      if (streaming.text) {
-        bubble.textContent = streaming.text
+      const text = Echo.normalizeAssistantText(streaming.text)
+      if (text) {
+        bubble.textContent = text
       } else {
         bubble.innerHTML = typingDots()
       }
@@ -979,7 +984,7 @@
             },
             onDone() {
               if (streaming !== local) return
-              const reply = local.text.trim()
+              const reply = Echo.normalizeAssistantText(local.text)
               streaming = null
               if (reply) {
                 appendMessage({
@@ -1004,7 +1009,7 @@
             },
             onError(error) {
               if (streaming !== local) return
-              const partial = local.text.trim()
+              const partial = Echo.normalizeAssistantText(local.text)
               streaming = null
               if (partial) {
                 appendMessage({
