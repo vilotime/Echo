@@ -149,7 +149,7 @@
       '        <span class="field-label">应用版本</span>' +
       '        <code id="settings-version"></code>' +
       '      </div>' +
-      '      <div class="data-row">' +
+      '      <div class="data-row data-row--directory">' +
       '        <span class="field-label">数据目录</span>' +
       '        <code class="path-code" id="settings-data-dir"></code>' +
       '      </div>' +

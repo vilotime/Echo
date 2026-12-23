@@ -487,6 +487,9 @@ async function main() {
           settingsLayoutBottom: layoutBox.bottom,
           settingsContentBottom:
             pageBox.bottom - parseFloat(pageStyle.paddingBottom),
+          apiPanelJustify: getComputedStyle(
+            document.getElementById('settings-form')
+          ).justifyContent,
           dataDir: document.getElementById('settings-data-dir').textContent,
           appearanceTop: appearance.top,
           appearanceBottom: appearance.bottom,
@@ -496,6 +499,9 @@ async function main() {
           settingsPanelBottom: settingsPanel.bottom,
           settingsPanelWidth: settingsPanel.width,
           actionsBottom: actions.bottom,
+          openDirButtonBottom: document
+            .getElementById('settings-open-dir')
+            .getBoundingClientRect().bottom,
           dataPanelBottom: document
             .querySelector('.data-panel')
             .getBoundingClientRect().bottom,
@@ -519,6 +525,27 @@ async function main() {
           hasDatalist: Boolean(document.getElementById('settings-models')),
           keyBadge: document.getElementById('settings-key-badge').textContent,
           version: document.getElementById('settings-version').textContent,
+          dataDirectoryRowMarginTop: getComputedStyle(
+            document.getElementById('settings-data-dir').closest('.data-row')
+          ).marginTop,
+          dataDirectoryGap:
+            document
+              .getElementById('settings-data-dir')
+              .closest('.data-row')
+              .getBoundingClientRect().top -
+            document
+              .getElementById('settings-version')
+              .closest('.data-row')
+              .getBoundingClientRect().bottom,
+          modelFieldGap:
+            document
+              .getElementById('settings-model')
+              .closest('.field')
+              .getBoundingClientRect().top -
+            document
+              .getElementById('settings-api-key')
+              .closest('.secret-input')
+              .getBoundingClientRect().bottom,
           appearanceHintRemoved: !document.querySelector('#appearance-panel .hint'),
           settingsSmallTextSizes: Array.from(
             document.querySelectorAll(
@@ -584,9 +611,14 @@ async function main() {
         initial.appearanceBottom <= initial.settingsPanelTop,
         '外观应位于 API 上方'
       )
+      assert.equal(
+        initial.apiPanelJustify,
+        'flex-start',
+        'API 卡片内部元素应靠上紧凑排列'
+      )
       assert.ok(
-        initial.settingsPanelBottom - initial.actionsBottom <= 50,
-        'API 卡片底部不应留出大块空白'
+        Math.abs(initial.actionsBottom - initial.openDirButtonBottom) <= 1,
+        'API 卡片底部按钮应与右侧「打开数据目录」按钮底边对齐'
       )
       assert.ok(
         Math.abs(initial.settingsPanelBottom - initial.dataPanelBottom) <= 1,
@@ -624,6 +656,15 @@ async function main() {
         initial.privacyMatchesKeyStatus,
         true,
         '「数据去哪了」列表字号应与 Key 状态说明一致'
+      )
+      assert.equal(
+        initial.dataDirectoryRowMarginTop,
+        '4px',
+        '「数据目录」行应上移，与左侧「模型」到输入框的间距一致'
+      )
+      assert.ok(
+        Math.abs(initial.dataDirectoryGap - initial.modelFieldGap) <= 1,
+        '「数据目录」与上方版本框的间距应和左侧「模型」到上方输入框的间距一致'
       )
       assert.equal(
         initial.hintsSelectable,
@@ -1201,6 +1242,23 @@ async function main() {
     })
 
     await step('智能体库：编辑智能体', async () => {
+      const actionButtonClasses = await page.evaluate(() => {
+        const edit = document.querySelector(
+          '.agent-card:nth-child(1) [data-action="edit"]'
+        )
+        const exportButton = document.querySelector(
+          '.agent-card:nth-child(1) [data-action="export"]'
+        )
+        return {
+          edit: edit ? edit.className : null,
+          export: exportButton ? exportButton.className : null
+        }
+      })
+      assert.equal(
+        actionButtonClasses.edit,
+        actionButtonClasses.export,
+        '智能体卡片的编辑和导出按钮应使用相同样式'
+      )
       await page.click('.agent-card:nth-child(1) [data-action="edit"]')
       await page.waitForSelector('.agent-editor')
       const before = readJson(path.join(dataDir, 'agents.json'))[0]
@@ -2109,8 +2167,8 @@ async function main() {
       assert.equal(duetShell.columnGap, '0px')
       assert.ok(duetShell.theaterLeft >= duetShell.consoleRight - 1)
       assert.ok(
-        duetShell.topicHeight > 72,
-        '章节 / 场景输入框应拉长以占据导演台的剩余高度'
+        duetShell.topicHeight >= 72 && duetShell.topicHeight <= 104,
+        '话题 / 场景输入框应缩短到约 96px，不再拉满导演台'
       )
       assert.ok(
         Math.abs(duetShell.actionsBottomGap) <= 2,

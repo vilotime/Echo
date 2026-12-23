@@ -16,7 +16,7 @@
 6. 交付前必须真实验证，不要只做静态检查后假装验证过。本项目已在 Windows + Electron 43.10.1 上完成真实启动与端到端测试（DeepSeek 用本地 mock 服务替代）；覆盖范围与未验证项见第 11 节。当前受控构建环境无法初始化 Chromium OS 沙箱，`npm start` 和测试以 `--no-sandbox` 启动；这只影响 OS 级沙箱，不要改掉 `webPreferences.sandbox: true` 等应用内隔离设置。
 7. JSON 导出格式当前固定为 **v1**，不要为未发布过的历史格式增加兼容逻辑；以后若字段改变，再显式升版本。
 8. 单人对话的「智能体 / 话题 / 对话」三栏必须是**左中右横向布局，并合并在同一个面板内**（内部用竖线分隔，不外拆成三个独立圆角卡片）；左侧「对话对象」与中间「话题」两栏必须等宽。双人剧场的「导演台 / 舞台」也合并在同一个面板内（内部竖线分隔）；创作灵感左侧「故事起点」必须与双人剧场导演台等宽。所有按钮统一使用 `--radius-button: 14px` 的圆角（颜色圆点 `.swatch` 保持圆形）。
-9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持固定高度**（约 140px，不被右列或页面拉伸），并保持紧凑、不单独占满一行；右侧更高时由 API 卡片吸收剩余高度并通过内部间距分布，不要在底部留大块留白。窄屏下并排的「数据去了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。设置页使用纵向 flex 布局，`.settings-layout` 在内容不足时拉伸剩余高度；内容过高时仍沿用页面滚动，滚动条保持在窗口右侧，不要为设置区单独造内部滚动条。设置卡片底部与聊天 / 双人 / 创作灵感等页面的面板底边对齐。
+9. 设置页左右两列的卡片底部必须对齐；外观卡片与 API 卡片在同一列，**外观在 API 上方、保持固定高度**（约 140px，不被右列或页面拉伸），并保持紧凑、不单独占满一行；外观与 API 的**外框**保持占满剩余高度并底部对齐，API 卡片内部字段靠上紧凑排列（`justify-content: flex-start`，保持默认 17px 区块间距），不要把空白分散成各区块之间的大间距；API 卡片底部操作按钮行用 `margin-top: auto` 固定在卡片底部，右侧「本机数据」卡片的「打开数据目录」按钮也固定在卡片底部，API 卡片底部内边距与右列卡片保持一致（当前 22px），让两组按钮的底边对齐；「本机数据」卡片里「数据目录」的标签与路径这一行要上移，使它与上方「应用版本」框的间距和左侧「模型」标签到上方 API Key 输入框的间距一致（当前为 17px；`margin-top: 4px` 配合上一行 13px 的 margin-bottom），「应用版本」、「打开数据目录」按钮和 API 连接卡片都不跟着动。窄屏下并排的「数据去哪了 / 本机数据」卡片也要等高。不要改回 `align-items: start`。设置页使用纵向 flex 布局，`.settings-layout` 在内容不足时拉伸剩余高度；内容过高时仍沿用页面滚动，滚动条保持在窗口右侧，不要为设置区单独造内部滚动条。设置卡片底部与聊天 / 双人 / 创作灵感等页面的面板底边对齐。
 10. **外观设置**：未设置时默认深色；用户显式选择后可跟随系统 / 浅色 / 深色（设置文件用 `themeExplicit` 标记显式选择，旧版隐式写入的 `theme: 'system'` 按新默认迁移为深色）。外观卡片只显示「外观」标题和模式选项，不再显示「默认深色，选择后立即生效。」这句提示。浅色模式的左侧导航也要切换为暖色浅底，不能是纯白刺眼；界面使用统一的单色背景（由 `.app-shell` 的 `--ambient-base` 承载，贯穿导航与内容区），**侧栏也用单色 `--sidebar-bg`，不要再叠加径向或线性渐变光影**。`--sage` 只用于等待/成功等状态色。深色模式使用深色单底和深色侧栏，自己的消息气泡（`--user-bubble-bg`）要与助手气泡有可读的层次；自己的头像使用 `--me-avatar-bg`，不要与气泡同色。切换后立即生效并持久化。默认不依赖系统强制浅色（不要加回 `<meta name="color-scheme" content="light">`）。
 11. **底部悬浮提示**：圆角统一使用 `--radius-button`（当前 14px），不要改成 999px 胶囊。浅色模式下成功提示使用绿色底（`#426b5e`）和鼠尾草色小圆点 / 边框；深色模式成功提示继续使用暖色墨底（`#3a3229`）和鼠尾草色小圆点；错误提示两种主题都使用暗红底和浅红小圆点。深浅色都要可读。
 12. **不要原生悬浮提示**：界面元素不要设置 `title` 属性，也不要在运行时写 `.title` / `setAttribute('title', ...)`；按钮需要无障碍名称时用 `aria-label` 或可见文字。**系统窗口标题栏（Windows 顶栏）使用无框模式**：应用图标和标题文字都不显示；Windows / Linux 通过 `titleBarStyle: 'hidden'` + 透明 `titleBarOverlay` 只保留右上角原生最小化 / 最大化 / 关闭按钮，顶部 32px 由透明 `.window-drag` 承担拖拽。窗口标题固定为「Echo智能体」：`BrowserWindow` 的 `title` 与页面 `<title>` / `document.title` 都是它，用于任务栏和 Alt+Tab 显示；主进程拦截 `page-title-updated` 并把它固定为「Echo智能体」，不要恢复原生标题栏、按页面写 `document.title`、`PAGE_TITLES` 或「Echo智能体 · 页面名」。产品显示名仍由界面内品牌区和打包元数据承担。
@@ -63,6 +63,10 @@
 42. **设置页说明小字与提示精简**：设置页的 API Key 状态说明（`.key-status p`）、隐私说明（`.info-list li`）和数据路径 / 版本等等宽小字（`.data-row code`）统一 12px，与创作灵感前文概要正文、左侧「N 个话题」同大；其中「数据去哪了」列表必须和 `Key 已保存在本机，并由系统安全存储加密。` 这段状态说明同字号，不能一大一小。标题、字段名、按钮、徽标和英文小标题不改。外观卡片不显示「默认深色，选择后立即生效。」提示，模型下拉下方不显示 `deepseek-chat` 速度说明，API 地址下方不显示默认地址 / 代理说明，本机数据卡片不显示文件清单与备份提醒；不要再恢复这些提示（见规则 10）。设置页内容不足时，设置区拉伸到底并与聊天 / 双人 / 创作灵感等页面底边对齐；内容过高时沿用页面滚动，不要为设置区单独造内部滚动条。
 
 43. **窗口最小尺寸与侧栏 API 状态**：主窗口默认 1360×900，最小宽度 1180、最小高度 680；不要降回 1024，避免聊天三栏、设置页在过窄时布局变形。侧栏底部不再显示 API 状态胶囊（原来的「DeepSeek API 已就绪」「等待配置 API Key」「正在检查 API…」都已移除，也不保留点击它进入设置的入口）；缺 Key 状态由各页的页内提示条和设置页的 Key 状态承担。
+
+44. **智能体库卡片操作按钮样式统一**：每张智能体卡片的「编辑」和「导出」按钮必须使用同一种按钮样式（当前都使用 `btn btn-ghost btn-small`），不要一个 `btn-soft`、一个 `btn-ghost`；删除仍是右侧图标按钮。
+
+45. **双人剧场话题输入框高度**：导演台的「话题 / 场景」多行输入框不要拉满剩余高度，固定为约 96px 的较矮高度；用 `.console-actions { margin-top: auto }` 让底部操作按钮仍保持在面板底部原位置。不要恢复 `#duet-topic` 占满剩余高度的拉伸行为，也不要因此移动底部橘色开始按钮。
 
 **命名约定**：产品与界面显示名是「Echo智能体」。以下内部标识保持不变，避免已有数据和外部集成失效：`package.json` 的 `name` 仍是 `echo-agents`，`appId` 仍是 `com.echo.agents`，Windows userData 目录仍是 `%APPDATA%\echo-agents`，渲染层命名空间是 `window.Echo`，JSON 导出 `format` 仍是 `echo-agent`。`main.js` 在启动时调用 `app.setName('echo-agents')` 锁定内部应用名；不要只改 productName 而忘了这一点，否则安装版的 userData 路径可能改变，用户会以为数据丢失。
 
@@ -226,7 +230,7 @@ const [agents, settings, threads, inspiration] = await Promise.all([
 
 - 侧边栏导航：`data-nav="agents"`，文案「智能体库」。
 - 页面头部：标题「智能体库」，右上角依次是**新建智能体**、**导入 JSON**；两个页头按钮都是 `btn btn-ghost btn-small`，与其他页面的页头操作一致。
-- 每张卡片提供 **编辑**、**导出**、**删除**（垃圾桶图标）。不要在卡片、对话头部或对象列表里显示「N 字语料」字数。
+- 每张卡片提供 **编辑**、**导出**、**删除**（垃圾桶图标）；「编辑」和「导出」按钮使用同一种样式（当前均为 `btn btn-ghost btn-small`）。不要在卡片、对话头部或对象列表里显示「N 字语料」字数。
 - 空状态提供新建和导入入口，并显示「智能体库」入口文案。
 - **不需要 API Key** 即可新建/编辑/导入/导出智能体；不要重新加入风格提炼按钮或相关 API 调用。
 
@@ -279,7 +283,7 @@ const [agents, settings, threads, inspiration] = await Promise.all([
 - `currentThreadId`：当前场次在 `history` 中的 id；`starting`、`historyViewing`、`historyThread`、`newTheaterBusy`、`restoringTheater`、`viewDestroyed` 等用于保存、只读回放和页面生命周期。
 - 当前舞台快照只存在渲染层内存 `ctx.duet`（`state.duet`），页面销毁时保存 snapshot，重新进入时优先恢复；不要在 `localStorage` 或磁盘保存未开始的舞台 / 对白。应用关闭或刷新后内存状态丢失，下一次首次进入才回到最近一场冻结历史。
 
-面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。导演台不保留轮数/间隔说明或 API/本地计时脚注；话题 / 场景输入框 `#duet-topic` 通过 `.duet-topic-field` 拉伸占据剩余高度，让底部操作按钮贴住面板底部。双人剧场的对白 `.duet-line` 同样头像在上、气泡在下，`.bubble` 圆角使用统一的 `var(--radius-button)`（14px），不带小尾巴。
+面板结构：`.duet-layout.panel` 是唯一的外层面板，内部是 `.duet-console`（导演台）和 `.theater`（舞台），中间用竖线和浅底色分隔；不要把这两个子区域再加 `.panel` 或留网格空隙。导演台不保留轮数/间隔说明或 API/本地计时脚注；话题 / 场景输入框 `#duet-topic` 不拉满剩余高度，固定为约 96px；`.console-actions` 用 `margin-top: auto` 让底部操作按钮仍贴住面板底部。双人剧场的对白 `.duet-line` 同样头像在上、气泡在下，`.bubble` 圆角使用统一的 `var(--radius-button)`（14px），不带小尾巴。
 
 对白结束后不在对白区上方显示结束提示条（`.duet-summary` / `renderSummary` / “时间到，对谈自动结束。” / “你提前结束了这场对谈。”均已移除）；API 错误仍通过结果提示弹窗反馈，计时器自身保留结束状态文字。
 
@@ -633,7 +637,7 @@ API 地址规范化（`main/api-url.js`）：
 - 按钮圆角统一使用 `--radius-button`（当前为 14px）；不要把个别按钮写死成 8px / 9px / 999px / 50% 等不同值。颜色圆点 `.swatch` 是有意保留的圆形，不算普通按钮。
 - 底部悬浮提示 `.toast` 也使用 `--radius-button`，不要恢复 999px 胶囊；浅色模式成功提示使用绿色底（`#426b5e`）+ 鼠尾草色 `::before` 小圆点 / 边框，深色模式成功提示继续使用暖色墨底（`#3a3229`）；错误提示两种主题都使用暗红底 + 浅红小圆点，浅色/深色各有一组 `--toast-*` 变量。
 - 智能体 / 双人对白文本统一用 `Echo.normalizeAssistantText` 处理，显示、流式预览和保存结果必须一致；不要把用户消息折叠换行。提示词里语料只用于风格，不要重新加入“消息拆分方式”之类的措辞；不要为了真实感放松语料注入防护。
-- 设置页 `.settings-layout` 使用约 `1.05fr / 1fr` 的两列比例与 `align-items: stretch`，左列是 `.settings-main`：外观卡片在上、API 卡片在下；外观卡片固定 `min-height: 140px` 且 `flex: 0 0 auto`，不随右列拉伸；右侧更高时由 API 卡片 `flex: 1` 吸收剩余高度，并通过 `justify-content: space-between` 分布，避免外观高度变化或 API 卡片底部出现大块空白。右列 `.settings-side > .panel:last-child` 仍设 `flex: 1`，让两列卡片底部对齐；窄屏 `.settings-side` 网格同样 `align-items: stretch`。
+- 设置页 `.settings-layout` 使用约 `1.05fr / 1fr` 的两列比例与 `align-items: stretch`，左列是 `.settings-main`：外观卡片在上、API 卡片在下；外观卡片固定 `min-height: 140px` 且 `flex: 0 0 auto`，不随右列拉伸；右侧更高时由 API 卡片 `flex: 1` 吸收剩余高度，内部字段用 `justify-content: flex-start` 靠上紧凑排列，底部 `.settings-actions` 用 `margin-top: auto` 固定在卡片底部。右列 `.settings-side > .panel:last-child` 设 `flex: 1`，`.data-panel` 用纵向 flex 把「打开数据目录」按钮用 `margin-top: auto` 固定在卡片底部；两列底部内边距都为 22px，API 按钮行与「打开数据目录」按钮底边对齐。`.data-row--directory` 单独把「数据目录」行上移，使它与上方「应用版本」框的间距为 17px（与左侧「模型」到上方输入框一致；`margin-top: 4px` 配合上一行 13px 的 margin-bottom），不要让它影响其他行或按钮。窄屏 `.settings-side` 网格同样 `align-items: stretch`。
 - 聊天页未选中的智能体/话题行 hover 使用 `--rail-hover-bg`（复用侧栏 `--sidebar-hover-bg`），不能使用过白的自定义高亮；选中行 hover 仍保持选中底色。
 - 聊天页和双人剧场的消息都不显示气泡小尾巴和阴影：`.msg` / `.duet-line` 头像顶部对齐消息顶部、气泡在下方；`.bubble` 四角统一 `var(--radius-button)`（14px），用户气泡和双人剧场的左右气泡不再留 `6px` 尾巴角。`.msg__body` / `.duet-line__body` 默认 `align-items: flex-start`（用户气泡侧 `flex-end`），短回复气泡必须随内容收缩，不能被名字/时间行撑宽。单人聊天里自己的头像和气泡必须异色：浅色模式用户气泡用浅暖桃色和深色文字，深色模式保持暖棕气泡和浅色文字，头像使用砖橙。
 - 双人剧场倒计时框 `.duet-clock` 直接透出舞台背景（不铺独立底色），保留 `--clock-border` / `--clock-text` / `--clock-label` / `--clock-caption` 主题变量和细边框，不加 box-shadow；`.duet-stage` 中间列和字号用 `clamp()` 随窗口收缩。
@@ -653,7 +657,7 @@ API 地址规范化（`main/api-url.js`）：
 
 ## 11. 当前验证状态
 
-**最近一轮验证状态**：已对修改的 JS/CSS 做 `node --check` 与括号配对检查，并用 Node 沙箱对 `Echo.createTextReveal` 做了逐字、目标缩短、立即完成和取消的模拟；Electron 启动仍受当前环境权限限制，因此没有复跑 `npm run test:e2e`，也没有重新打包。端到端用例已同步更新：单人对话新增消息头高度（流式 vs 最终）与 `#chat-scroll` 滚动条占位断言；双人剧场新增运行期间 `.is-scroll-locked` / 滚轮阻止、结束后解锁与滚动条占位断言；创作灵感新增旁白文本光标、段首缩进、流式/最终段落间距与分隔间距一致、生成期间滚动锁 / 滚轮阻止、结束解锁与滚动条占位断言；角色台词改为断言模型末尾句号原样保留（气泡与保存结果），并断言创作灵感提示词和单人/双人共用提示词中的默认不加句号规则及单独一个「。」不被清洗；话题栏新增标题与智能体名字同字号、话题/智能体小字 12px、标题与预览省略号的断言；设置页新增外观提示与模型/地址/数据说明已移除、说明小字统一 12px、隐私列表与 Key 状态说明同字号（同页 computed style 比较）、设置区与 API/数据卡片底部对齐页面内容底边的断言；侧栏新增 API 状态胶囊已移除、窗口最小尺寸 1180×680 的断言。需要在可启动 Electron 的环境复跑。下面的“已覆盖并通过”是历史验证记录，不包含最近改动。
+**最近一轮验证状态**：已对修改的 JS/CSS 做 `node --check` 与括号配对检查，并用 Node 沙箱对 `Echo.createTextReveal` 做了逐字、目标缩短、立即完成和取消的模拟；Electron 启动仍受当前环境权限限制，因此没有复跑 `npm run test:e2e`，也没有重新打包。端到端用例已同步更新：单人对话新增消息头高度（流式 vs 最终）与 `#chat-scroll` 滚动条占位断言；双人剧场新增运行期间 `.is-scroll-locked` / 滚轮阻止、结束后解锁与滚动条占位断言；创作灵感新增旁白文本光标、段首缩进、流式/最终段落间距与分隔间距一致、生成期间滚动锁 / 滚轮阻止、结束解锁与滚动条占位断言；角色台词改为断言模型末尾句号原样保留（气泡与保存结果），并断言创作灵感提示词和单人/双人共用提示词中的默认不加句号规则及单独一个「。」不被清洗；话题栏新增标题与智能体名字同字号、话题/智能体小字 12px、标题与预览省略号的断言；设置页新增外观提示与模型/地址/数据说明已移除、说明小字统一 12px、隐私列表与 Key 状态说明同字号（同页 computed style 比较）、API 卡片内部靠上紧凑排列（`justify-content: flex-start`）、API 底部按钮行与右侧「打开数据目录」按钮底边对齐、设置区与 API/数据卡片底部对齐页面内容底边、数据目录行 `margin-top: 4px` 的断言；侧栏新增 API 状态胶囊已移除、窗口最小尺寸 1180×680 的断言；智能体库新增编辑与导出按钮样式相同的断言；双人剧场新增话题输入框缩短到约 96px、操作按钮仍贴底的断言。需要在可启动 Electron 的环境复跑。下面的“已覆盖并通过”是历史验证记录，不包含最近改动。
 
 已在 Windows 11（10.0.26300，x64）+ Electron 43.10.1 上真实启动并通过自动化端到端测试。当前受控构建环境无法初始化 Chromium OS 沙箱，所以运行和测试时加了 `--no-sandbox`；应用的 `contextIsolation: true` / `sandbox: true` / `nodeIntegration: false` 没有改动。DeepSeek 由 `test/mock-deepseek.js` 提供 `/models` 与 `/chat/completions` 的 SSE 响应，**没有调用真实 DeepSeek API**。
 
@@ -662,7 +666,7 @@ API 地址规范化（`main/api-url.js`）：
 `npm run test:e2e` 已覆盖并通过：
 
 - 启动初始化、页面加载、`window.echo` 暴露面（不再包含原生 `dialog` 接口）、渲染层无 `require`/`process`、CSP 阻断渲染层网络请求；系统标题栏为无框模式（`document.title` 与 `BrowserWindow.getTitle()` 都固定为「Echo智能体」，切到设置页后仍不变），窗口控制覆盖层可见且顶部 `.window-drag` 为 `drag` 区域，界面品牌名仍是「Echo智能体」；确认框为应用内 `<dialog>`（`aria-modal`、标题「请确认」、消息按段落渲染、取消/确定按钮，按钮 14px 圆角，标题下与按钮上均无分隔线，段间只加 `0.5em` 上间距、可见段间空白为普通行间空白的 2 倍），取消返回 `false`、确定返回 `true`；
-- 设置保存、外观与 API 同列且外观位于 API 上方、外观卡片高度固定不被右列拉伸、API 卡片吸收剩余高度并通过内部间距分布、左右两列设置卡片底部对齐、普通页面文字统一默认箭头鼠标且输入框/聊天对话消息保留文本光标、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；设置页不再有 `#settings-feedback`，连接测试在同一结果弹窗内从处理中切换到成功 / 失败；
+- 设置保存、外观与 API 同列且外观位于 API 上方、外观卡片高度固定不被右列拉伸、API 卡片内部靠上紧凑排列、API 底部按钮行与右侧「打开数据目录」按钮底边对齐、左右两列设置卡片底部对齐、普通页面文字统一默认箭头鼠标且输入框/聊天对话消息保留文本光标、模型为原生下拉框（`<select>`，无自由输入，`appearance: base-select`，`::picker(select)` 圆角为 16px）、`safeStorage` 加密落盘（Windows 实测为 encrypted，`secrets.json` 不含明文 Key）、`/models` 连接测试 200/401、`deepseek-reasoner` 不发送 `temperature`；API Key 状态标签使用 14px 圆角且高度足以显示曲率；设置页不再有 `#settings-feedback`，连接测试在同一结果弹窗内从处理中切换到成功 / 失败；
 - 结果提示与字段校验：设置保存 / 清除、测试连接、导入失败、聊天 API 500 与空回复都使用 `<dialog class="notice-dialog">` 结果提示（标题「操作成功 / 操作失败」、单按钮「知道了」），测试连接的处理中状态使用禁用的「知道了」按钮、显示「取消」按钮，至少停留约 650ms 后再在同一个弹窗内切换为成功 / 失败；取消连接测试后设置页操作恢复且不会再弹出该次结果；设置页连接测试 401 的失败结果同样使用结果弹窗；空表单保存不会弹结果提示，三个必填字段分别标红并显示字段错误，设置页 API 地址为空时同样直接标红字段，修正后错误标记消失；设置保存已有结果弹窗且不再叠加底部 `toast`；底部成功 / 失败悬浮提示仍保留给没有结果弹窗的操作；
 - 外观与界面：未设置外观时默认 `theme: 'dark'` 且 `nativeTheme.themeSource === 'dark'`，显式选择后由 `themeExplicit` 保留；在设置页切换深色/浅色/跟随系统时 `settings.json`、`aria-checked`、`html[data-theme]`、主进程 `nativeTheme.themeSource` 和计算背景同步变化；浅色背景保持非纯白，浅色侧栏使用深色文字、深色侧栏使用浅色文字；浅色模式卡片阴影为 `none`，深色模式卡片仍保留柔和阴影；浅色与深色 `.app-shell` 都只有单色背景（`background-image` 为 `none`），侧栏也只有单色背景（`background-image` 为 `none`），不再定义或使用 `--ambient-glow-*`；通过 `page.emulateMedia` 验证“跟随系统”下的明暗切换；底部成功提示为 14px 圆角，浅色模式为绿色底、深色模式为暖色墨底，并保留鼠尾草色小圆点；静态页面、动态聊天页与历史弹窗中不存在 `title` 悬浮提示属性；首次从其他页面切到双人剧场时使用与其他页面相同的 `page-in` 动画，没有暂停/延迟；
 - 智能体新建/编辑/删除、示例语料、头像上传裁切压缩为 WebP、头像格式错误使用结果提示且不保留红色内联 hint、JSON v1 导出/导入（非法 JSON 与错误版本导入使用结果提示）、编辑弹窗 textarea 不显示原生缩放把手、编辑弹窗纵向铺满且上下等距、身份与人物设定和聊天记录框等高并随弹窗拉伸、底部只保留主按钮且无取消按钮、删除智能体后历史仍保留并可只读打开；初始无智能体时 `.page--empty` 空状态卡片铺满页面剩余高度、内容纵向居中；滚动时 `.is-scrolling` 显示、停止约 900ms 后隐藏，滑块 6px 满宽并贴右侧边线，且不设置会让 Chromium 忽略自定义滚动条的标准 `scrollbar-width`；

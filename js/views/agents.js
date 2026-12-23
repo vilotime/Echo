@@ -114,7 +114,7 @@
               ? '<div class="agent-card__meta">' + alias + '</div>'
               : '') +
             '<div class="agent-card__actions">' +
-            '<button class="btn btn-soft btn-small" type="button" data-action="edit" data-id="' +
+            '<button class="btn btn-ghost btn-small" type="button" data-action="edit" data-id="' +
             id +
             '">' +
             Echo.icon('edit', 15) +

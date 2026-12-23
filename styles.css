@@ -2434,12 +2434,13 @@ dialog.notice-dialog::backdrop {
 }
 
 .duet-topic-field {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
 }
 
 .duet-topic-field > textarea {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
+  height: 96px;
   min-height: 72px;
 }
 
@@ -2492,6 +2493,7 @@ dialog.notice-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-top: auto;
 }
 
 .theater {
@@ -2912,10 +2914,11 @@ dialog.notice-dialog::backdrop {
 
 .settings-main > .settings-panel {
   flex: 1 1 auto;
-  justify-content: space-between;
+  justify-content: flex-start;
+  padding-bottom: 22px;
 }
 
-/* 外观卡片固定高度，不随右列拉伸；剩余高度由 API 卡片通过内部间距吸收。 */
+/* 外观卡片固定高度；API 卡片外框保持占满剩余高度，字段靠上，底部按钮行与右列「打开数据目录」对齐。 */
 .settings-main > .appearance-panel {
   flex: 0 0 auto;
   min-height: 140px;
@@ -3027,6 +3030,7 @@ dialog.notice-dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 9px;
+  margin-top: auto;
 }
 
 .settings-feedback {
@@ -3061,8 +3065,8 @@ dialog.notice-dialog::backdrop {
   gap: 18px;
 }
 
-/* 右列内容比左列矮时由本机数据卡片补足；左列比右列矮时由外观卡片补足，
-   保证左右两列卡片的底部始终落在同一条线上。 */
+/* 右列内容比左列矮时由本机数据卡片补足；左列由 API 卡片补足，
+   两列卡片和底部按钮行都落在同一条水平线上。 */
 .settings-side > .panel:last-child {
   flex: 1;
 }
@@ -3070,6 +3074,16 @@ dialog.notice-dialog::backdrop {
 .info-panel,
 .data-panel {
   padding: 22px;
+}
+
+.data-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.data-panel > .btn {
+  align-self: flex-start;
+  margin-top: auto;
 }
 
 .info-panel .eyebrow,
@@ -3105,6 +3119,11 @@ dialog.notice-dialog::backdrop {
   flex-direction: column;
   gap: 5px;
   margin: 13px 0;
+}
+
+/* 上方版本行 margin-bottom 13px + 这里 4px = 17px，与左侧「模型」到上方输入框的间距一致。 */
+.data-row--directory {
+  margin-top: 4px;
 }
 
 .data-row code {
