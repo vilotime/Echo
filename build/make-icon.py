@@ -2,8 +2,9 @@
 
 The rounded mark is used for the NSIS/macOS/Linux icon and for Windows shell
 assets where the icon is shown without a system plate. A fully opaque version
-is used for the Microsoft Store listing icon and StoreLogo, so Store compositing
-can never turn transparent corners into white/solid blocks.
+is used for the Microsoft Store listing icon, StoreLogo, and the 1:1 Store logo
+box art, so Store compositing can never turn transparent corners into
+white/solid blocks.
 
 Requires Pillow (development-only dependency, not used at runtime).
 """
@@ -29,34 +30,35 @@ TARGET_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256]
 SCALE_FACTORS = [1.25, 1.5, 2, 2.5, 3, 4]
 
 
-def gradient_rgba():
-    yy, xx = np.mgrid[0:WDIM, 0:WDIM]
-    t = (xx + yy) / (2 * (WDIM - 1))
-    pixels = np.zeros((WDIM, WDIM, 4), dtype=np.uint8)
+def gradient_rgba(dim=WDIM):
+    yy, xx = np.mgrid[0:dim, 0:dim]
+    t = (xx + yy) / (2 * (dim - 1))
+    pixels = np.zeros((dim, dim, 4), dtype=np.uint8)
     for channel, (start, end) in enumerate(zip(TOP, BOTTOM)):
         pixels[..., channel] = (start + (end - start) * t).astype(np.uint8)
     pixels[..., 3] = 255
     return Image.fromarray(pixels, "RGBA")
 
 
-def echo_artwork(rounded):
-    gradient = gradient_rgba()
+def echo_artwork(rounded, size=SIZE):
+    dim = size * SCALE
+    gradient = gradient_rgba(dim)
 
     if rounded:
-        radius = round(300 / 1024 * WDIM)
-        mask = Image.new("L", (WDIM, WDIM), 0)
+        radius = round(300 / 1024 * dim)
+        mask = Image.new("L", (dim, dim), 0)
         ImageDraw.Draw(mask).rounded_rectangle(
-            [0, 0, WDIM - 1, WDIM - 1], radius=radius, fill=255
+            [0, 0, dim - 1, dim - 1], radius=radius, fill=255
         )
-        icon = Image.new("RGBA", (WDIM, WDIM), (0, 0, 0, 0))
+        icon = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
         icon.paste(gradient, (0, 0), mask)
     else:
         icon = gradient.copy()
 
     # Concentric rings, matching .brand-mark in styles.css (44px reference).
-    overlay = Image.new("RGBA", (WDIM, WDIM), (0, 0, 0, 0))
+    overlay = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    center = WDIM / 2
+    center = dim / 2
 
     def ring(radius_px, stroke_px, alpha):
         half = radius_px
@@ -66,7 +68,7 @@ def echo_artwork(rounded):
             width=round(stroke_px),
         )
 
-    unit = WDIM / 44
+    unit = dim / 44
     ring(17 * unit, 1.5 * unit, 0.25)
     ring(12 * unit, 1.5 * unit, 0.55)
     inner = 6 * unit
@@ -76,7 +78,7 @@ def echo_artwork(rounded):
     )
 
     icon = Image.alpha_composite(icon, overlay)
-    return icon.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+    return icon.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def resize_tile(icon, width, height=None):
@@ -159,6 +161,12 @@ def main():
         STORE_DIR / "listing-logo-300.png", optimize=True
     )
 
+    # Partner Center's "Microsoft Store logos" 1:1 box art. The Store applies
+    # its own corner mask, so this master must stay full-bleed and opaque.
+    echo_artwork(rounded=False, size=1080).save(
+        STORE_DIR / "store-logo-1080.png", optimize=True
+    )
+
     print(
         "wrote",
         png_path,
@@ -166,6 +174,7 @@ def main():
         APPX_DIR,
         "and",
         STORE_DIR / "listing-logo-300.png",
+        STORE_DIR / "store-logo-1080.png",
     )
 
 

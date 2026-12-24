@@ -196,7 +196,7 @@ npm run dist:dir      # 只生成未压缩目录
 npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 ```
 
-`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。`electron-builder.yml` 的产物目录是 `dist/`，目标包含 Windows NSIS、Windows Store AppX、macOS DMG、Linux AppImage；应用图标在 `build/`（`icon.png` / `icon.ico` 由 `build/make-icon.py` 生成），Store 用的磁贴图及任务栏 targetsize 变体在 `build/appx/`，商店列表使用的 300×300 不透明图标在 `store/listing-logo-300.png`。当前测试环境只验证了 Windows 产物。
+`package` / `package:dir` 是 `dist` / `dist:dir` 的别名。`electron-builder.yml` 的产物目录是 `dist/`，目标包含 Windows NSIS、Windows Store AppX、macOS DMG、Linux AppImage；应用图标在 `build/`（`icon.png` / `icon.ico` 由 `build/make-icon.py` 生成），Store 用的磁贴图及任务栏 targetsize 变体在 `build/appx/`，商店列表使用的 300×300 不透明图标在 `store/listing-logo-300.png`，1:1 商店徽标使用 `store/store-logo-1080.png`（1080×1080，满底不透明方形）。当前测试环境只验证了 Windows 产物。
 
 - 打包使用 `electronDist: node_modules/electron/dist`，不会再次下载 Electron，也不依赖 `%LOCALAPPDATA%\electron\Cache` 的写权限。
 - `scripts/package.js` 在 Windows 上通过 electron-builder 自带的 `UninstallerReader` 直接从中间安装器提取卸载器，绕开“运行 NSIS 中间安装器”这一步（在受限环境中运行它会报 `Error writing temporary file`）。
@@ -209,7 +209,7 @@ npm run dist:appx     # 生成 Microsoft Store 用的未签名 .appx
 - Partner Center 产品身份已写入 `electron-builder.yml` 的 `appx` 配置：`Package/Identity/Name` = `vilotime.Echo`，`Package/Identity/Publisher` = `CN=4BC33F89-045B-41D3-84D2-C2BCC5B80B55`，`PublisherDisplayName` = `vilotime`，Store ID 为 `9PCJB7Z59RZG`。这些值必须与 Partner Center 完全一致，否则会报包标识无效。
 - 构建命令是 `npm run dist:appx`，使用 electron-builder 的 AppX target。商店的 MSIX/PWA 产品接受 `.appx`；不需要 Package URL、安装参数或自备代码签名证书。不要在本地上传前签名，Store 审核通过后会用 Microsoft 证书重新签名。
 - 在 Partner Center 的 Packages 页上传 `dist/EchoAgent-0.2.0.appx`；在 **Device family availability** 中至少勾选 **Windows 10/11 Desktop**，否则客户无法获取。
-- 商店预览/列表图标必须是不透明的满底品牌橙方形图：透明圆角会被商店合成或被放大成纯色块，表现为“白角 / 涂抹”。包内 `StoreLogo` 已使用不透明版本，并在 **Store listing 的 300×300 图标位置**上传 `store/listing-logo-300.png`；只更新 AppX 包不一定能刷新商店列表预览。
+- 商店预览/列表图标必须是不透明的满底品牌橙方形图：透明圆角会被商店合成或被放大成纯色块，表现为“白角 / 涂抹”。包内 `StoreLogo` 已使用不透明版本，并在 **Store listing 的 300×300 图标位置**上传 `store/listing-logo-300.png`；只更新 AppX 包不一定能刷新商店列表预览。商品详情页顶部的 1:1 商店徽标默认会回退到包内的 `Square150x150Logo`（透明圆角图），要在主界面也使用干净的图标，请在 Partner Center 的 **Microsoft Store 徽标 → 1:1** 上传 `store/store-logo-1080.png`；这是满底不透明方形源图，商店会自己裁圆角，避免再次出现圆角涂抹。
 - 任务栏、开始菜单和窗口图标保留透明圆角轮廓。`build/appx/` 除基础图外，还生成了 `Square44x44Logo.targetsize-*` 的 `_altform-unplated.png`（深色）和 `_altform-lightunplated.png`（浅色）变体，避免 Windows 给任务栏图标垫纯色底板、把圆角吞掉。包清单的 `appx.backgroundColor` 仍是品牌橙 `#c35635` 作为兜底；修改图标后需重新运行 `npm run dist` / `npm run dist:appx`，再上传新的 AppX 和商店列表图标。
 - 商店 listing 仍需要公开的隐私政策 URL；请将 [PRIVACY.md](<PRIVACY.md>) 发布到公网并在商店填写链接（联系方式已写在文件末尾，发布前请确认仍有效）。
 
