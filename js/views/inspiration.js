@@ -245,6 +245,65 @@
     return text || '角色'
   }
 
+  function normalizePolishMode(value) {
+    const mode = String(value == null ? '' : value)
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '')
+    if (!mode) return 'spoken'
+    if (
+      [
+        'thought',
+        'inner',
+        'innerthought',
+        'think',
+        'thinking',
+        'mental',
+        'mind',
+        'heart',
+        '心想',
+        '心里想',
+        '心里',
+        '心中想',
+        '内心',
+        '心理',
+        '暗想',
+        '默想',
+        '心声',
+        '内心独白'
+      ].includes(mode)
+    ) {
+      return 'thought'
+    }
+    if (
+      [
+        'self',
+        'selftalk',
+        'solo',
+        'soliloquy',
+        'monologue',
+        '自言自语',
+        '独白',
+        '自语',
+        '嘀咕'
+      ].includes(mode)
+    ) {
+      return 'self'
+    }
+    return 'spoken'
+  }
+
+  function polishConnectorMentionsActor(text, name) {
+    const connector = String(text == null ? '' : text)
+    const actorName = String(name == null ? '' : name)
+    if (!connector || !actorName) return false
+    if (connector.includes(actorName)) return true
+    if (connector.startsWith('其他') || connector.startsWith('他人')) {
+      return false
+    }
+    return /^(?:他们|她们|他|她)/.test(connector)
+  }
+
   function normalizePolishConnector(value, actorName) {
     const name = String(actorName == null ? '' : actorName).trim()
     if (!name) return ''
@@ -255,12 +314,12 @@
       .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, '')
       .trim()
     text = text.replace(/[。.!！?？,，;；:：…]+$/g, '').trim()
-    if (!text || text.length > 30) return ''
+    if (!text || text.length > 48) return ''
     if (/[\r\n]/.test(text)) return ''
     if (/[“”「」『』【】]/.test(text)) return ''
     if (/[。！？!?；;]/.test(text)) return ''
     if (/[：:]/.test(text)) return ''
-    if (!text.includes(name)) return ''
+    if (!polishConnectorMentionsActor(text, name)) return ''
     if (stripPromptLeak(text) !== text) return ''
     return text
   }
@@ -278,13 +337,29 @@
     return '“' + text + '”'
   }
 
-  function formatPolishedDialogue(content, actorName, rawConnector) {
+  function formatPolishedDialogue(content, actorName, rawEntry) {
     const name = String(actorName == null ? '' : actorName).trim() || '角色'
     const quoted = quoteNovelDialogue(content)
     if (!quoted) return ''
-    const connector =
-      normalizePolishConnector(rawConnector, name) || name + '说'
-    return quoted + connector + '。'
+    let mode = 'spoken'
+    let rawConnector = ''
+    if (typeof rawEntry === 'string') {
+      rawConnector = rawEntry
+    } else if (rawEntry && typeof rawEntry === 'object') {
+      mode = normalizePolishMode(rawEntry.mode)
+      rawConnector =
+        typeof rawEntry.connector === 'string' ? rawEntry.connector : ''
+    }
+    const fallback =
+      mode === 'thought'
+        ? name + '心想'
+        : mode === 'self'
+          ? name + '自言自语道'
+          : name + '说'
+    const connector = normalizePolishConnector(rawConnector, name) || fallback
+    return mode === 'thought'
+      ? connector + '：' + quoted
+      : quoted + connector + '。'
   }
 
   function extractJsonValue(value) {
@@ -327,34 +402,32 @@
     if (!count) return connectors
     const parsed = extractJsonValue(value)
     if (!parsed || typeof parsed !== 'object') return connectors
+    const addEntry = (index, item) => {
+      if (typeof item === 'string') {
+        connectors.set(index, { mode: 'spoken', connector: item })
+        return
+      }
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof item.connector === 'string'
+      ) {
+        connectors.set(index, {
+          mode: normalizePolishMode(item.mode),
+          connector: item.connector
+        })
+      }
+    }
     if (Array.isArray(parsed)) {
       for (let index = 0; index < Math.min(count, parsed.length); index += 1) {
-        const item = parsed[index]
-        if (typeof item === 'string') {
-          connectors.set(index + 1, item)
-        } else if (
-          item &&
-          typeof item === 'object' &&
-          typeof item.connector === 'string'
-        ) {
-          connectors.set(index + 1, item.connector)
-        }
+        addEntry(index + 1, parsed[index])
       }
       return connectors
     }
     for (let index = 1; index <= count; index += 1) {
       const key = String(index)
       if (!Object.prototype.hasOwnProperty.call(parsed, key)) continue
-      const item = parsed[key]
-      if (typeof item === 'string') {
-        connectors.set(index, item)
-      } else if (
-        item &&
-        typeof item === 'object' &&
-        typeof item.connector === 'string'
-      ) {
-        connectors.set(index, item.connector)
-      }
+      addEntry(index, parsed[key])
     }
     return connectors
   }
@@ -2165,7 +2238,10 @@
         if (!content) continue
         index += 1
         const actor = storyActorFor(segment, activeAgents)
-        if (normalizePolishConnector(connectors.get(index), actor.name)) {
+        const entry = connectors.get(index)
+        const rawConnector =
+          entry && typeof entry === 'object' ? entry.connector : entry
+        if (normalizePolishConnector(rawConnector, actor.name)) {
           count += 1
         }
       }
@@ -2276,7 +2352,7 @@
         return
       }
       const confirmed = await Echo.confirm(
-        '润色导出会把当前故事发送给 DeepSeek API，为角色对话生成小说式衔接语。\n\n旁白和角色台词的正文不会被改写，只会给台词加上引号和“谁说”等衔接；处理完成后，你再选择保存位置。确定继续吗？'
+        '润色导出会把当前故事发送给 DeepSeek API，识别每条对白，生成小说式衔接语，确定继续吗？'
       )
       if (!confirmed || destroyed) return
 
@@ -2315,7 +2391,7 @@
         }
         if (!validPolishedConnectorCount(connectors)) {
           void Echo.notice(
-            '润色失败：模型返回的衔接语没有保留角色名，请重试。',
+            '润色失败：模型返回的衔接语无法确认说话人，请重试。',
             'error'
           )
           return

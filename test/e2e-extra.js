@@ -562,7 +562,7 @@ async function main() {
       )
       assert.match(
         castModalCopy,
-        /允许根据场景自动添加其他角色/,
+        /允许根据场景自动添加临时角色/,
         '角色选择弹窗底部应提供自动补充临时角色选项'
       )
       assert.equal(
@@ -1688,12 +1688,21 @@ async function main() {
       const expectedPolishedLines = polishedDialogues.map(
         (segment, index) => {
           const name = segment.agent.name
-          const connector = name + (index === 0 ? '低声说' : '说')
+          const total = polishedDialogues.length
+          const isThought = index === total - 1
+          const isSelf = total >= 3 && index === total - 2
+          const connector = isThought
+            ? '他心想'
+            : isSelf
+              ? name + '自言自语道'
+              : name + (index === 0 ? '低声说' : '说')
           const quoted =
             /[。！？!?…]$/.test(segment.content.trim())
               ? segment.content.trim()
               : segment.content.trim() + '。'
-          return '“' + quoted + '”' + connector + '。'
+          return isThought
+            ? connector + '：' + '“' + quoted + '”'
+            : '“' + quoted + '”' + connector + '。'
         }
       )
       for (const line of expectedPolishedLines) {
@@ -1713,6 +1722,14 @@ async function main() {
         '润色导出不应保留普通导出的角色名前缀'
       )
       assert.ok(polishedMarkdown.includes('低声说'))
+      assert.ok(
+        polishedMarkdown.includes('自言自语道'),
+        '润色导出应支持自言自语衔接'
+      )
+      assert.ok(
+        polishedMarkdown.includes('他心想：“'),
+        '润色导出应把心里想用前置衔接而不是“说”'
+      )
       assert.equal(
         polishedMarkdown.includes('那封信在灯下'),
         true,
@@ -1750,6 +1767,17 @@ async function main() {
         /只输出一个 JSON 对象/
       )
       assert.match(polishRequest.messages[0].content, /角色名/)
+      assert.match(polishRequest.messages[0].content, /spoken/)
+      assert.match(polishRequest.messages[0].content, /self/)
+      assert.match(polishRequest.messages[0].content, /thought/)
+      assert.match(polishRequest.messages[0].content, /自言自语/)
+      assert.match(polishRequest.messages[0].content, /心里想/)
+      assert.match(polishRequest.messages[0].content, /mode/)
+      assert.match(polishRequest.messages[0].content, /connector/)
+      assert.match(
+        polishRequest.messages[1].content,
+        /先判断每条对白是 spoken、self 还是 thought/
+      )
       assert.match(
         polishRequest.messages[1].content,
         /【续写正文（只读）】/

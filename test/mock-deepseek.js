@@ -50,14 +50,24 @@ function createMockServer() {
     const lastUserText = lastUser ? String(lastUser.content || '') : ''
     if (systemText.includes('你是 Echo 小说导出润色助手')) {
       const result = {}
-      const dialogueLabels = lastUserText.match(/【对话\s*\d+\s*｜[^】]+】/g) || []
-      for (const label of dialogueLabels) {
-        const match = label.match(/【对话\s*(\d+)\s*｜([^】]+)】/)
-        if (!match) continue
+      const labels = Array.from(
+        lastUserText.matchAll(/【对话\s*(\d+)\s*｜([^】]+)】/g)
+      )
+      labels.forEach((match, position) => {
         const index = match[1]
         const name = match[2].trim()
-        result[index] = name + (index === '1' ? '低声说' : '说')
-      }
+        let mode = 'spoken'
+        let connector = name + (position === 0 ? '低声说' : '说')
+        if (labels.length >= 3 && position === labels.length - 2) {
+          mode = 'self'
+          connector = name + '自言自语道'
+        }
+        if (position === labels.length - 1) {
+          mode = 'thought'
+          connector = '他心想'
+        }
+        result[index] = { mode, connector }
+      })
       return JSON.stringify(result)
     }
     if (systemText.includes('你是小说续写里的临时配角生成器')) {
