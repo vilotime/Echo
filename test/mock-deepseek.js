@@ -60,6 +60,9 @@ function createMockServer() {
       }
       return JSON.stringify(result)
     }
+    if (systemText.includes('你是小说续写里的临时配角生成器')) {
+      return JSON.stringify({ name: '同学甲', line: '请问这里有人吗？' })
+    }
     if (systemText.includes('你是小说旁白')) {
       if (lastUserText.includes('写下一幕的场景与开场旁白')) {
         return (
@@ -85,6 +88,9 @@ function createMockServer() {
         .filter((line) => line !== '【场景】' && line !== '【旁白】').length
       const castCount = (castPart.match(/^\d+\.\s/gm) || []).length
       if (!castCount || dialogueCount >= 2) return '结束'
+      if (systemText.includes('临时角色') && dialogueCount === 1) {
+        return '临时角色'
+      }
       if (dialogueCount === 0) return String(castCount >= 2 ? 2 : 1)
       return '1'
     }

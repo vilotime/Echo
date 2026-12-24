@@ -3244,6 +3244,30 @@ dialog.notice-dialog::backdrop {
   line-height: 1.7;
 }
 
+.story-cast-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  cursor: pointer;
+}
+
+.story-cast-auto input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.story-cast-auto:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
 .story-cast-chip {
   display: inline-flex;
   align-items: center;

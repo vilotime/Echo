@@ -9,6 +9,8 @@
   const MAX_OUTLINE_CHARS = 500000
   const MAX_SCENE_DIALOGUE_TURNS =
     (Echo.prompts && Echo.prompts.INSPIRATION_MAX_DIALOGUE_TURNS) || 8
+  const MAX_EXTRA_TURNS =
+    (Echo.prompts && Echo.prompts.INSPIRATION_MAX_EXTRA_TURNS) || 2
   const REQUEST_TIMEOUT_MS = 120000
   const STREAM_REVEAL_INTERVAL_MS = Echo.STREAM_REVEAL_INTERVAL_MS
   const PROMPT_LEAK_MARKERS = [
@@ -40,6 +42,7 @@
     '你正在参与一部小说的续写',
     '你正在扮演一个真实的人',
     'Echo 的话题标题生成器',
+    '你是小说续写里的临时配角生成器',
     '你是 Echo 小说导出润色助手',
     '你就在故事现场，不是通用 AI 助手',
     '你是旁白，不是角色',
@@ -166,6 +169,37 @@
       avatarEmoji: String(agent.avatarEmoji || ''),
       avatarColor: agent.avatarColor || '#C8553D'
     }
+  }
+
+  function extraAvatarColor(name) {
+    const palette = ['#8B7A68', '#7E7C8D', '#7B856F', '#8A7166', '#6F7F80']
+    let hash = 0
+    for (const char of String(name || '')) {
+      hash = (hash * 31 + (char.codePointAt(0) || 0)) >>> 0
+    }
+    return palette[hash % palette.length]
+  }
+
+  function normalizeExtraCastName(value, cast) {
+    let name = String(value == null ? '' : value)
+      .trim()
+      .replace(/\s+/g, ' ')
+    name = name
+      .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, '')
+      .replace(/[。.!！?？,，;；:：]+$/g, '')
+      .trim()
+    if (!name) return ''
+    if (Array.from(name).length > 20) return ''
+    if (/[\r\n“”「」『』【】]/.test(name)) return ''
+    if (stripPromptLeak(name) !== name) return ''
+    if (
+      (Array.isArray(cast) ? cast : []).some(
+        (agent) => agent && String(agent.name || '').trim() === name
+      )
+    ) {
+      return ''
+    }
+    return name
   }
 
   function normalizeNovelProse(value) {
@@ -520,6 +554,7 @@
     let pendingNewStory = initial.pendingNew === true
     let priorText = typeof initial.priorText === 'string' ? initial.priorText : ''
     let outline = typeof initial.outline === 'string' ? initial.outline : ''
+    let allowExtraCast = initial.allowExtraCast === true
     let segments = normalizeInitialSegments(initial.segments)
     const activeIds = new Set(activeAgents.map((agent) => agent.id))
     const rawCastIds = Array.isArray(initial.castIds) ? initial.castIds : []
@@ -702,6 +737,7 @@
     let castModalList = null
     let castModalField = null
     let castModalError = null
+    let castModalAllowExtra = null
 
     function hasDraftContent() {
       return (
@@ -747,6 +783,7 @@
         priorText,
         outline,
         castIds: castIds.slice(),
+        allowExtraCast,
         segments: snapshotSegments()
       }
     }
@@ -757,6 +794,7 @@
         priorText,
         outline,
         castIds: castIds.slice(),
+        allowExtraCast,
         messages: snapshotSegments()
       }
     }
@@ -1127,6 +1165,10 @@
       priorTrigger.disabled = busy || exporting || destroyed
       outlineTrigger.disabled = busy || exporting || destroyed
       castTrigger.disabled = busy || exporting || destroyed
+      if (castModalAllowExtra) {
+        castModalAllowExtra.checked = allowExtraCast
+        castModalAllowExtra.disabled = busy || exporting || destroyed
+      }
       generateButton.hidden = busy
       stopButton.hidden = !busy
       generateButton.disabled =
@@ -1344,10 +1386,17 @@
       if (pending) cancelPendingReveal(pending)
     }
 
-    function parseDirectorChoice(text, cast) {
+    function parseDirectorChoice(text, cast, options) {
       const raw = String(text == null ? '' : text).trim()
       if (!raw) return { end: true }
       if (stripPromptLeak(raw) !== raw) return { end: true }
+      if (
+        options &&
+        options.allowExtra &&
+        /临时角色/.test(raw)
+      ) {
+        return { extra: true }
+      }
       if (/\bEND\b/i.test(raw) || raw.includes('结束')) return { end: true }
 
       const compact = raw
@@ -1377,8 +1426,17 @@
       return { end: true }
     }
 
-    async function chooseNextActor(run, cast, turnCount, contextSegments) {
+    async function chooseNextActor(
+      run,
+      cast,
+      turnCount,
+      contextSegments,
+      extraState
+    ) {
       if (run.aborted) return null
+      const allowExtra = Boolean(extraState && extraState.allowed)
+      const extraTurns =
+        extraState && Number.isFinite(extraState.used) ? extraState.used : 0
       const result = await requestAi(run, {
         messages: Echo.prompts.buildInspirationDirectorMessages({
           priorText,
@@ -1386,7 +1444,10 @@
           segments: contextSegments.slice(),
           cast,
           turnCount,
-          maxTurns: MAX_SCENE_DIALOGUE_TURNS
+          maxTurns: MAX_SCENE_DIALOGUE_TURNS,
+          allowExtraCast: allowExtra,
+          extraTurns,
+          maxExtraTurns: MAX_EXTRA_TURNS
         }),
         maxTokens: 512,
         temperature: 0.3,
@@ -1396,7 +1457,7 @@
       if (!result.ok) {
         throw new Error(result.error || '旁白调度失败，请重试。')
       }
-      return parseDirectorChoice(result.text, cast)
+      return parseDirectorChoice(result.text, cast, { allowExtra })
     }
 
     function buildMessagesFor(type, actor, cast, contextSegments) {
@@ -1405,7 +1466,8 @@
           priorText,
           outline,
           segments: contextSegments.slice(),
-          cast
+          cast,
+          allowExtraCast
         })
       }
       if (type === 'narration') {
@@ -1413,7 +1475,8 @@
           priorText,
           outline,
           segments: contextSegments.slice(),
-          cast
+          cast,
+          allowExtraCast
         })
       }
       return Echo.prompts.buildInspirationDialogueMessages({
@@ -1512,6 +1575,114 @@
       return segment
     }
 
+    async function generateExtraBlock(run, cast, contextSegments, commit) {
+      if (run.aborted) return { aborted: true }
+      const state = {
+        type: 'dialogue',
+        agent: {
+          name: '临时角色',
+          avatarEmoji: '',
+          avatarColor: '#8A7A68',
+          avatarDataUrl: null
+        },
+        text: '',
+        reveal: {
+          targetChars: [],
+          shownCount: 0,
+          timer: 0,
+          apiDone: false,
+          cancelled: false,
+          waiters: []
+        }
+      }
+      pending = state
+      renderPending()
+
+      const result = await requestAi(run, {
+        messages: Echo.prompts.buildInspirationExtraMessages({
+          priorText,
+          outline,
+          segments: contextSegments.slice(),
+          cast
+        }),
+        maxTokens: 2048,
+        temperature: 1,
+        timeoutMs: REQUEST_TIMEOUT_MS
+      })
+      if (destroyed || run.aborted) {
+        clearPendingBlock(state)
+        return { aborted: true }
+      }
+      if (!result.ok) {
+        clearPendingBlock(state)
+        throw new Error(result.error || '临时角色生成失败，请重试。')
+      }
+
+      const data = extractJsonValue(result.text)
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        data.skip === true
+      ) {
+        clearPendingBlock(state)
+        return { skipped: true }
+      }
+      const rawName =
+        typeof data.name === 'string'
+          ? data.name
+          : typeof data.role === 'string'
+            ? data.role
+            : ''
+      const name = normalizeExtraCastName(rawName, cast)
+      const rawLine =
+        typeof data.line === 'string'
+          ? data.line
+          : typeof data.content === 'string'
+            ? data.content
+            : ''
+      const content = normalizeGeneratedText('dialogue', rawLine, {
+        limitDialogue: true
+      })
+      if (!name || !content) {
+        clearPendingBlock(state)
+        return { skipped: true }
+      }
+
+      const actor = {
+        id: 'extra-' + Echo.createId('extra'),
+        name,
+        avatarEmoji: '',
+        avatarColor: extraAvatarColor(name),
+        avatarDataUrl: null
+      }
+      state.agent = actor
+      renderPending()
+      state.reveal.apiDone = true
+      applyPendingTarget(state, content)
+      await waitForPendingReveal(state)
+      if (run.aborted || destroyed) {
+        clearPendingBlock(state)
+        return { aborted: true }
+      }
+      clearPendingBlock(state)
+
+      const segment = {
+        id: Echo.createId('story'),
+        type: 'dialogue',
+        content,
+        createdAt: new Date().toISOString(),
+        agentId: actor.id,
+        agent: snapshotOfAgent(actor)
+      }
+      contextSegments.push(segment)
+      if (typeof commit === 'function') commit(segment)
+      renderGenerated()
+      scrollStoryToBottom()
+      scheduleSave()
+      return segment
+    }
+
     async function generateRound(options) {
       if (busy || destroyed) return
       const regenerateRound =
@@ -1549,6 +1720,8 @@
 
       let failure = ''
       let actorTurns = 0
+      let extraTurns = 0
+      let extraAvailable = allowExtraCast
       try {
         await ensureActiveHistory()
         const scene = await generateBlock(
@@ -1566,7 +1739,11 @@
               run,
               cast,
               actorTurns,
-              scopeSegments
+              scopeSegments,
+              {
+                allowed: extraAvailable && extraTurns < MAX_EXTRA_TURNS,
+                used: extraTurns
+              }
             )
             if (!choice || run.aborted) break
             if (choice.end) {
@@ -1575,6 +1752,26 @@
               } else {
                 break
               }
+            }
+            if (choice.extra) {
+              if (!extraAvailable || extraTurns >= MAX_EXTRA_TURNS) {
+                extraAvailable = false
+                continue
+              }
+              const extra = await generateExtraBlock(
+                run,
+                cast,
+                scopeSegments,
+                commit
+              )
+              if (!extra || extra.aborted) break
+              if (extra.skipped) {
+                extraAvailable = false
+                continue
+              }
+              actorTurns += 1
+              extraTurns += 1
+              continue
             }
             if (!choice.agent) break
             const line = await generateBlock(
@@ -1696,8 +1893,10 @@
     function resetDraftWorkspace() {
       priorText = ''
       outline = ''
+      allowExtraCast = false
       segments = []
       castIds.length = 0
+      castModalAllowExtra = null
       if (pending) cancelPendingReveal(pending)
       pending = null
       clearErrors()
@@ -1716,6 +1915,7 @@
       dirty = false
       priorText = typeof result.priorText === 'string' ? result.priorText : ''
       outline = typeof result.outline === 'string' ? result.outline : ''
+      allowExtraCast = result.allowExtraCast === true
       segments = normalizeInitialSegments(result.messages)
       castIds.length = 0
       const storedCastIds = Array.isArray(result.castIds)
@@ -2376,6 +2576,7 @@
       castModalList = null
       castModalField = null
       castModalError = null
+      castModalAllowExtra = null
       const appShell = document.querySelector('.app-shell')
       if (appShell) appShell.inert = false
       const previousFocus = castPreviousFocus
@@ -2427,8 +2628,8 @@
         '  <div class="modal-body">' +
         '    <div class="field story-cast-field" id="inspiration-cast-modal-field">' +
         '      <div class="field__head">' +
-        '        <span class="field-label">登场角色</span>' +
-        '        <span class="hint">可多选</span>' +
+        '        <span class="field-label">登场角色（可多选）</span>' +
+        //'        <span class="hint">可多选</span>' +
         '      </div>' +
         '      <div class="story-cast-list story-cast-list--modal" id="inspiration-cast-modal-list" role="group" aria-label="登场角色">' +
         listMarkup +
@@ -2437,7 +2638,10 @@
         '    </div>' +
         '  </div>' +
         '  <footer class="modal-foot">' +
-        '    <p class="hint">选择顺序不影响发言顺序。</p>' +
+        '    <label class="story-cast-auto">' +
+        '      <input type="checkbox" id="inspiration-allow-extra-cast-modal">' +
+        '      <span>允许根据场景自动添加临时角色</span>' +
+        '    </label>' +
         '    <div class="modal-foot__actions">' +
         '      <button class="btn btn-primary" type="button" data-cast-close>完成</button>' +
         '    </div>' +
@@ -2456,6 +2660,19 @@
         '#inspiration-cast-modal-field'
       )
       castModalError = castModalField.querySelector('.field-error')
+      castModalAllowExtra = overlay.querySelector(
+        '#inspiration-allow-extra-cast-modal'
+      )
+      if (castModalAllowExtra) {
+        castModalAllowExtra.checked = allowExtraCast
+        castModalAllowExtra.disabled = busy || exporting || destroyed
+        castModalAllowExtra.addEventListener('change', () => {
+          if (busy || exporting || destroyed) return
+          allowExtraCast = castModalAllowExtra.checked
+          scheduleSave()
+          syncControls()
+        })
+      }
       const currentError =
         errorMessage ||
         (castError && !castError.hidden ? castError.textContent : '')

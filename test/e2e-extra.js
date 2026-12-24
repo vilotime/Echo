@@ -556,6 +556,35 @@ async function main() {
       assert.equal(castModalCopy.includes('旁白只在续写过程中插入'), false)
       assert.equal(castModalCopy.includes('不参与前文'), false)
       assert.equal(
+        castModalCopy.includes('选择顺序不影响发言顺序'),
+        false,
+        '角色选择弹窗底部不应再显示旧的发言顺序提示'
+      )
+      assert.match(
+        castModalCopy,
+        /允许根据场景自动添加其他角色/,
+        '角色选择弹窗底部应提供自动补充临时角色选项'
+      )
+      assert.equal(
+        await page.locator('#inspiration-allow-extra-cast-modal').count(),
+        1
+      )
+      assert.equal(
+        await page.isChecked('#inspiration-allow-extra-cast-modal'),
+        false,
+        '自动补充临时角色选项应默认关闭'
+      )
+      await page.check('#inspiration-allow-extra-cast-modal')
+      assert.equal(
+        await page.isChecked('#inspiration-allow-extra-cast-modal'),
+        true
+      )
+      await page.uncheck('#inspiration-allow-extra-cast-modal')
+      assert.equal(
+        await page.isChecked('#inspiration-allow-extra-cast-modal'),
+        false
+      )
+      assert.equal(
         await page.locator('.inspiration-cast-modal .story-cast').count(),
         2
       )
@@ -1064,6 +1093,80 @@ async function main() {
       })
       assert.equal(turnGuard.maxTurns, 8)
       assert.match(turnGuard.user, /最多还能再安排 2 次/)
+
+      const extraPrompts = await page.evaluate(() => {
+        const prompts = window.Echo.prompts
+        const cast = [{ id: 'agent-a', name: '甲' }]
+        const segments = [{ type: 'scene', content: '雨夜，一个同学站在门口。' }]
+        const sceneDefault =
+          prompts.buildInspirationSceneMessages({
+            priorText: '前文。',
+            segments,
+            cast
+          })[0].content
+        const sceneExtra =
+          prompts.buildInspirationSceneMessages({
+            priorText: '前文。',
+            segments,
+            cast,
+            allowExtraCast: true
+          })[0].content
+        const directorDefault = prompts.buildInspirationDirectorMessages({
+          priorText: '前文。',
+          segments,
+          cast
+        })
+        const directorExtra = prompts.buildInspirationDirectorMessages({
+          priorText: '前文。',
+          segments,
+          cast,
+          allowExtraCast: true,
+          extraTurns: 0,
+          maxExtraTurns: prompts.INSPIRATION_MAX_EXTRA_TURNS
+        })
+        const directorExtraAtLimit = prompts.buildInspirationDirectorMessages({
+          priorText: '前文。',
+          segments,
+          cast,
+          allowExtraCast: true,
+          extraTurns: prompts.INSPIRATION_MAX_EXTRA_TURNS,
+          maxExtraTurns: prompts.INSPIRATION_MAX_EXTRA_TURNS
+        })
+        const extraMessages = prompts.buildInspirationExtraMessages({
+          priorText: '前文。',
+          segments,
+          cast
+        })
+        return {
+          maxExtra: prompts.INSPIRATION_MAX_EXTRA_TURNS,
+          sceneDefault,
+          sceneExtra,
+          directorDefault: directorDefault[0].content,
+          directorDefaultUser: directorDefault[1].content,
+          directorExtra: directorExtra[0].content,
+          directorExtraUser: directorExtra[1].content,
+          directorExtraAtLimit: directorExtraAtLimit[0].content,
+          extraSystem: extraMessages[0].content,
+          extraUser: extraMessages[1].content
+        }
+      })
+      assert.equal(extraPrompts.maxExtra, 2)
+      assert.match(extraPrompts.sceneDefault, /不要突然引入无关的新角色/)
+      assert.match(extraPrompts.sceneExtra, /临时人物/)
+      assert.equal(extraPrompts.directorDefault.includes('临时角色'), false)
+      assert.equal(
+        extraPrompts.directorDefaultUser.includes('临时角色'),
+        false
+      )
+      assert.match(extraPrompts.directorExtra, /临时角色/)
+      assert.match(extraPrompts.directorExtraUser, /【临时角色】/)
+      assert.equal(
+        extraPrompts.directorExtraAtLimit.includes('临时角色'),
+        false
+      )
+      assert.match(extraPrompts.extraSystem, /临时配角生成器/)
+      assert.match(extraPrompts.extraSystem, /只输出一个 JSON 对象/)
+      assert.ok(extraPrompts.extraUser.includes('一个同学站在门口'))
 
       await page.reload()
       await page.waitForSelector('#page-root:not([hidden])', { timeout: 20000 })
@@ -1740,6 +1843,198 @@ async function main() {
       )
       await page.click('.history-modal [data-history-close]')
       await page.waitForSelector('.history-modal', { state: 'detached' })
+    })
+
+    await step('创作灵感：开启自动补充临时角色后按场景生成并保存', async () => {
+      const agents = readJson(path.join(dataDir, 'agents.json'))
+      const firstAgent = agents[0]
+      const secondAgent = agents[1]
+      const priorText =
+        '傍晚的教室里只剩几盏灯，主角正在收拾书包。走廊尽头传来脚步声，一个抱着作业本的同学站在门口，像是在等谁。'
+      const inspirationPath = path.join(dataDir, 'inspiration.json')
+
+      await page.waitForSelector('.page--inspiration')
+      await page.click('#inspiration-prior-trigger')
+      await page.waitForSelector('.inspiration-prior-modal')
+      await page.fill('#inspiration-prior-modal-input', priorText)
+      await page.click(
+        '.inspiration-prior-modal .modal-foot [data-prior-close]'
+      )
+      await page.waitForSelector('.inspiration-prior-modal', {
+        state: 'detached'
+      })
+
+      await page.click('#inspiration-cast-trigger')
+      await page.waitForSelector('.inspiration-cast-modal')
+      await page
+        .locator(
+          '.inspiration-cast-modal .story-cast[data-cast-row="' +
+            firstAgent.id +
+            '"] .story-cast__check'
+        )
+        .check()
+      await page
+        .locator(
+          '.inspiration-cast-modal .story-cast[data-cast-row="' +
+            secondAgent.id +
+            '"] .story-cast__check'
+        )
+        .check()
+      await page.check('#inspiration-allow-extra-cast-modal')
+      await page.click(
+        '.inspiration-cast-modal .modal-foot [data-cast-close]'
+      )
+      await page.waitForSelector('.inspiration-cast-modal', {
+        state: 'detached'
+      })
+      assert.equal(
+        await page.locator('#inspiration-cast-preview .story-cast-chip').count(),
+        2
+      )
+
+      const beforeState = await (await fetch(baseUrl + '/__state')).json()
+      await page.click('#inspiration-generate')
+      await page.waitForFunction(
+        () => {
+          const generate = document.getElementById('inspiration-generate')
+          const stop = document.getElementById('inspiration-stop')
+          const blocks = document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          )
+          return Boolean(
+            generate &&
+              !generate.hidden &&
+              stop &&
+              stop.hidden &&
+              blocks.length === 4
+          )
+        },
+        null,
+        { timeout: 30000 }
+      )
+
+      const rendered = await page.evaluate(() => ({
+        types: Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated [data-story-type]'
+          )
+        ).map((node) => node.getAttribute('data-story-type')),
+        dialogues: Array.from(
+          document.querySelectorAll(
+            '#inspiration-story-generated .story-dialogue'
+          )
+        ).map((node) => ({
+          agentId: node.getAttribute('data-agent-id'),
+          name: node.querySelector('.msg__meta span').textContent.trim(),
+          bubble: node.querySelector('.bubble').textContent
+        })),
+        castChips: document.querySelectorAll(
+          '#inspiration-cast-preview .story-cast-chip'
+        ).length
+      }))
+      assert.deepEqual(rendered.types, [
+        'scene',
+        'dialogue',
+        'dialogue',
+        'narration'
+      ])
+      assert.equal(rendered.dialogues.length, 2)
+      assert.equal(rendered.dialogues[0].agentId, secondAgent.id)
+      assert.match(rendered.dialogues[1].agentId, /^extra-/)
+      assert.equal(rendered.dialogues[1].name, '同学甲')
+      assert.equal(rendered.dialogues[1].bubble, '请问这里有人吗？')
+      assert.equal(rendered.castChips, 2, '临时角色不应进入登场角色多选摘要')
+
+      await waitFor(
+        () => {
+          if (!fs.existsSync(inspirationPath)) return false
+          const draft = readJson(inspirationPath)
+          return draft.allowExtraCast === true && draft.segments.length === 4
+        },
+        '自动补充临时角色草稿写入本机'
+      )
+      const saved = readJson(inspirationPath)
+      assert.equal(saved.allowExtraCast, true)
+      assert.deepEqual(saved.castIds, [firstAgent.id, secondAgent.id])
+      assert.deepEqual(
+        saved.segments.map((segment) => segment.type),
+        ['scene', 'dialogue', 'dialogue', 'narration']
+      )
+      const savedDialogues = saved.segments.filter(
+        (segment) => segment.type === 'dialogue'
+      )
+      assert.equal(savedDialogues.length, 2)
+      assert.equal(savedDialogues[0].agentId, secondAgent.id)
+      assert.match(savedDialogues[1].agentId, /^extra-/)
+      assert.equal(savedDialogues[1].agent.name, '同学甲')
+      assert.equal(savedDialogues[1].content, '请问这里有人吗？')
+      assert.equal(savedDialogues[1].agent.id, savedDialogues[1].agentId)
+      assert.equal(savedDialogues[1].agent.avatarEmoji, '')
+
+      await waitFor(
+        () => {
+          const threads = historyIndex().threads.filter(
+            (thread) => thread.kind === 'inspiration'
+          )
+          return (
+            threads.length === 1 &&
+            threads[0].id === saved.historyId &&
+            threads[0].messageCount === 4
+          )
+        },
+        '临时角色故事写入历史记录'
+      )
+      const thread = historyIndex().threads.find(
+        (item) => item.kind === 'inspiration'
+      )
+      const threadDocument = readThreadDocument(thread.id)
+      assert.equal(threadDocument.allowExtraCast, true)
+      assert.deepEqual(threadDocument.castIds, [firstAgent.id, secondAgent.id])
+      assert.equal(threadDocument.messages.length, 4)
+      assert.match(
+        threadDocument.messages[2].agentId,
+        /^extra-/
+      )
+      assert.equal(threadDocument.messages[2].agent.name, '同学甲')
+
+      const afterState = await (await fetch(baseUrl + '/__state')).json()
+      const stepRequests = afterState.requests.slice(
+        beforeState.requests.length
+      )
+      assert.equal(stepRequests.length, 7)
+      const extraRequests = stepRequests.filter(
+        (request) =>
+          request.messages &&
+          /临时配角生成器/.test(request.messages[0].content || '')
+      )
+      assert.equal(extraRequests.length, 1)
+      assert.equal(extraRequests[0].max_tokens, 2048)
+      assert.match(
+        extraRequests[0].messages[1].content,
+        /雨夜的旧书店/
+      )
+      assert.ok(
+        extraRequests[0].messages[1].content.includes(
+          '我是' + secondAgent.name
+        ),
+        '临时配角请求应带上当前场景已经写出的对话'
+      )
+      assert.ok(
+        extraRequests[0].messages[1].content.includes(priorText),
+        '临时配角请求应带上当前故事的前文概要'
+      )
+      const directorRequests = stepRequests.filter(
+        (request) =>
+          request.messages &&
+          /你是小说续写的内部调度/.test(request.messages[0].content || '')
+      )
+      assert.ok(directorRequests.length >= 2)
+      assert.ok(
+        directorRequests.some((request) =>
+          /临时角色/.test(request.messages[0].content || '')
+        ),
+        '内部调度应获得临时角色选项'
+      )
     })
 
     await step('删除智能体时保留历史话题', async () => {

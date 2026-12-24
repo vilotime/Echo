@@ -388,6 +388,7 @@ function emptyInspiration() {
     priorText: '',
     outline: '',
     castIds: [],
+    allowExtraCast: false,
     segments: [],
     updatedAt: ''
   }
@@ -472,6 +473,7 @@ async function getInspiration() {
     priorText,
     outline,
     castIds,
+    allowExtraCast: raw.allowExtraCast === true,
     segments,
     updatedAt: safeTimestamp(raw.updatedAt, '')
   }
@@ -497,6 +499,12 @@ async function saveInspiration(input) {
   }
   if (input.castIds !== undefined && !Array.isArray(input.castIds)) {
     throw new Error('登场角色列表格式无效。')
+  }
+  if (
+    input.allowExtraCast !== undefined &&
+    typeof input.allowExtraCast !== 'boolean'
+  ) {
+    throw new Error('自动补充角色选项格式无效。')
   }
   if (input.segments !== undefined && !Array.isArray(input.segments)) {
     throw new Error('续写内容列表格式无效。')
@@ -525,6 +533,7 @@ async function saveInspiration(input) {
     priorText,
     outline,
     castIds,
+    allowExtraCast: input.allowExtraCast === true,
     segments,
     updatedAt: new Date().toISOString()
   }
@@ -893,7 +902,14 @@ async function getThread(id) {
         if (text && !castIds.includes(text)) castIds.push(text)
       }
     }
-    return { thread, messages, priorText, outline, castIds }
+    return {
+      thread,
+      messages,
+      priorText,
+      outline,
+      castIds,
+      allowExtraCast: document.allowExtraCast === true
+    }
   }
   return { thread, messages }
 }
@@ -1029,9 +1045,16 @@ async function saveThread(id, payload) {
         }
         const outline = normalizeInspirationOutline(payload.outline)
         const castIds = normalizeInspirationCastIds(payload.castIds)
+        if (
+          payload.allowExtraCast !== undefined &&
+          typeof payload.allowExtraCast !== 'boolean'
+        ) {
+          throw new Error('自动补充角色选项格式无效。')
+        }
+        const allowExtraCast = payload.allowExtraCast === true
         const casts = await resolveInspirationCasts(castIds, [])
         entry = inspirationThreadEntry(id, casts, priorText, messages, now)
-        documentExtra = { priorText, outline, castIds }
+        documentExtra = { priorText, outline, castIds, allowExtraCast }
       }
     } else {
       if (payload.kind && payload.kind !== existing.kind) {
@@ -1042,7 +1065,8 @@ async function saveThread(id, payload) {
         const needsOld =
           payload.priorText === undefined ||
           payload.outline === undefined ||
-          payload.castIds === undefined
+          payload.castIds === undefined ||
+          payload.allowExtraCast === undefined
         const oldDocument = needsOld
           ? await readJsonFile(historyThreadPath(id), null)
           : null
@@ -1073,6 +1097,16 @@ async function saveThread(id, payload) {
               ? normalizeInspirationCastIds(oldDocument.castIds)
               : []
             : normalizeInspirationCastIds(payload.castIds)
+        if (
+          payload.allowExtraCast !== undefined &&
+          typeof payload.allowExtraCast !== 'boolean'
+        ) {
+          throw new Error('自动补充角色选项格式无效。')
+        }
+        const allowExtraCast =
+          payload.allowExtraCast === undefined
+            ? oldDocument && oldDocument.allowExtraCast === true
+            : payload.allowExtraCast
         const casts = await resolveInspirationCasts(castIds, existing.casts)
         entry = {
           ...existing,
@@ -1082,7 +1116,7 @@ async function saveThread(id, payload) {
           messageCount: messages.length,
           updatedAt: now
         }
-        documentExtra = { priorText, outline, castIds }
+        documentExtra = { priorText, outline, castIds, allowExtraCast }
       } else {
         messages = normalizeThreadMessages(
           existing.kind,
