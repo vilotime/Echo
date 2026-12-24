@@ -314,7 +314,7 @@
         refs.toggleKey.innerHTML = Echo.icon('eye', 18)
         refs.toggleKey.setAttribute('aria-label', '显示 API Key')
         renderStatus()
-        void Echo.notice('设置已保存。', 'success')
+        void Echo.notice('设置已保存，立即生效。', 'success')
       } catch (error) {
         void Echo.notice(Echo.errorMessage(error), 'error')
       } finally {
