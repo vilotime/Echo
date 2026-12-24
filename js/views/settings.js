@@ -28,7 +28,7 @@
 
     const encryptionText = function (settings) {
       if (!settings.hasApiKey) {
-        return '还没有保存 API Key。请先在 platform.deepseek.com 创建一个，再粘贴到下方。'
+        return '还没有保存 API Key。请先在 platform.deepseek.com 创建。'
       }
       if (settings.apiKeyStorage === 'encrypted') {
         return 'Key 已保存在本机，并由系统安全存储加密。'
@@ -82,7 +82,7 @@
       '    <label class="field">' +
       '      <span class="field-label">API Key</span>' +
       '      <span class="secret-input">' +
-      '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">' +
+      '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="">' +
       '        <button class="icon-btn" type="button" id="settings-toggle-key" aria-label="显示 API Key">' +
       Echo.icon('eye', 18) +
       '        </button>' +
@@ -256,7 +256,7 @@
       } else {
         refs.keyBadge.className = 'badge badge--warn'
         refs.keyBadge.textContent = '待配置'
-        refs.apiKey.placeholder = 'sk-…'
+        refs.apiKey.placeholder = ''
         refs.clear.disabled = true
       }
 

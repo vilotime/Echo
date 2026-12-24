@@ -96,7 +96,7 @@
       '</div>' +
       '<p class="eyebrow">NO CHARACTERS YET</p>' +
       '<h2>先给小说安排几个角色</h2>' +
-      '<p>创作灵感需要智能体来扮演故事里的人物。先去智能体库创建角色，再回来填写前文概要和小说提纲。</p>' +
+      '<p>创作灵感需要智能体来扮演故事里的人物。请先去智能体库创建角色。</p>' +
       '<div class="empty-state__actions">' +
       '<button class="btn btn-primary" type="button" id="inspiration-empty-create">' +
       Echo.icon('plus') +
