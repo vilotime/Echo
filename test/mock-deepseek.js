@@ -48,6 +48,18 @@ function createMockServer() {
     const isDuet = systemText.includes('进行一场双人对话')
     const lastUser = messages.filter((item) => item.role === 'user').pop()
     const lastUserText = lastUser ? String(lastUser.content || '') : ''
+    if (systemText.includes('你是 Echo 小说导出润色助手')) {
+      const result = {}
+      const dialogueLabels = lastUserText.match(/【对话\s*\d+\s*｜[^】]+】/g) || []
+      for (const label of dialogueLabels) {
+        const match = label.match(/【对话\s*(\d+)\s*｜([^】]+)】/)
+        if (!match) continue
+        const index = match[1]
+        const name = match[2].trim()
+        result[index] = name + (index === '1' ? '低声说' : '说')
+      }
+      return JSON.stringify(result)
+    }
     if (systemText.includes('你是小说旁白')) {
       if (lastUserText.includes('写下一幕的场景与开场旁白')) {
         return (

@@ -417,6 +417,11 @@ async function main() {
       assert.equal(await page.locator('#inspiration-new-story').count(), 1)
       assert.equal(await page.locator('#inspiration-history-open').count(), 1)
       assert.equal(await page.locator('#inspiration-export').count(), 1)
+      assert.equal(
+        await page.locator('#inspiration-export-polished').count(),
+        1,
+        '创作灵感应提供单独的润色导出入口'
+      )
       assert.deepEqual(
         await page.evaluate(() =>
           Array.from(
@@ -426,7 +431,8 @@ async function main() {
         [
           'inspiration-new-story',
           'inspiration-history-open',
-          'inspiration-export'
+          'inspiration-export',
+          'inspiration-export-polished'
         ]
       )
       assert.ok(
@@ -437,7 +443,7 @@ async function main() {
             ).map((button) => button.className)
           )
         ).every((name) => name === 'btn btn-ghost btn-small'),
-        '新建故事应与历史记录、导出按钮样式一致'
+        '新建故事应与历史记录、普通导出、润色导出按钮样式一致'
       )
       assert.equal(
         await page.locator('.inspiration-console .field-label em').count(),
@@ -1542,6 +1548,139 @@ async function main() {
       assert.ok(markdown.includes(firstAgent.name + '：'))
       assert.ok(markdown.includes(secondAgent.name + '：'))
       assert.ok(markdown.includes('那封信在灯下'))
+
+      const storyBeforePolish = readJson(inspirationPath)
+      const polishedMarkdownPath = path.join(
+        runRoot,
+        'inspiration-story-polished.md'
+      )
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+      }, polishedMarkdownPath)
+      await page.click('#inspiration-export-polished')
+      await waitFor(
+        () =>
+          fs.existsSync(polishedMarkdownPath) &&
+          fs.statSync(polishedMarkdownPath).size > 0,
+        '创作灵感润色 Markdown 导出'
+      )
+      const polishedMarkdown = fs.readFileSync(polishedMarkdownPath, 'utf8')
+      const polishedDialogues = storyBeforePolish.segments.filter(
+        (segment) => segment.type === 'dialogue'
+      )
+      assert.ok(polishedDialogues.length >= 1)
+      assert.match(polishedMarkdown, /## 前文概要/)
+      assert.ok(polishedMarkdown.includes(priorText))
+      assert.match(polishedMarkdown, /## 小说提纲/)
+      assert.ok(polishedMarkdown.includes(outlineText))
+      assert.match(polishedMarkdown, /## 续写/)
+      for (const segment of storyBeforePolish.segments) {
+        if (segment.type !== 'dialogue') {
+          assert.ok(
+            polishedMarkdown.includes(segment.content),
+            '润色导出不应改写旁白或场景'
+          )
+        }
+      }
+      const expectedPolishedLines = polishedDialogues.map(
+        (segment, index) => {
+          const name = segment.agent.name
+          const connector = name + (index === 0 ? '低声说' : '说')
+          const quoted =
+            /[。！？!?…]$/.test(segment.content.trim())
+              ? segment.content.trim()
+              : segment.content.trim() + '。'
+          return '“' + quoted + '”' + connector + '。'
+        }
+      )
+      for (const line of expectedPolishedLines) {
+        assert.ok(
+          polishedMarkdown.includes(line),
+          '润色台词应保留原台词并加上小说式引号与衔接'
+        )
+      }
+      assert.equal(
+        polishedMarkdown.includes(firstAgent.name + '：'),
+        false,
+        '润色导出不应保留普通导出的角色名前缀'
+      )
+      assert.equal(
+        polishedMarkdown.includes(secondAgent.name + '：'),
+        false,
+        '润色导出不应保留普通导出的角色名前缀'
+      )
+      assert.ok(polishedMarkdown.includes('低声说'))
+      assert.equal(
+        polishedMarkdown.includes('那封信在灯下'),
+        true,
+        '润色导出应保留原旁白内容'
+      )
+
+      const polishState = await (await fetch(baseUrl + '/__state')).json()
+      const polishRequests = polishState.requests.filter(
+        (item) =>
+          item.mode === 'chat' &&
+          item.messages.some((message) =>
+            String(message.content || '').includes(
+              '你是 Echo 小说导出润色助手'
+            )
+          )
+      )
+      assert.equal(polishRequests.length, 1)
+      const polishRequest = polishRequests[0]
+      assert.equal(polishRequest.max_tokens, 2048)
+      assert.equal(polishRequest.model, 'deepseek-reasoner')
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(polishRequest, 'temperature'),
+        false
+      )
+      assert.match(
+        polishRequest.messages[0].content,
+        /只负责为角色对白补写小说式的说话衔接语/
+      )
+      assert.match(
+        polishRequest.messages[0].content,
+        /不改写、不删减、不补充任何旁白、场景或角色台词/
+      )
+      assert.match(
+        polishRequest.messages[0].content,
+        /只输出一个 JSON 对象/
+      )
+      assert.match(polishRequest.messages[0].content, /角色名/)
+      assert.match(
+        polishRequest.messages[1].content,
+        /【续写正文（只读）】/
+      )
+      assert.ok(
+        polishRequest.messages[1].content.includes(priorText) === false &&
+          polishRequest.messages[1].content.includes(outlineText) === false,
+        '润色请求只发送续写正文，不发送前文概要和小说提纲'
+      )
+      for (const segment of polishedDialogues) {
+        assert.ok(
+          polishRequest.messages[1].content.includes(segment.content),
+          '润色请求应携带完整的角色台词'
+        )
+        assert.ok(
+          polishRequest.messages[1].content.includes(segment.agent.name),
+          '润色请求应携带角色名'
+        )
+      }
+      assert.equal(
+        (
+          polishRequest.messages[1].content.match(/【对话\s*\d+\s*｜/g) ||
+          []
+        ).length,
+        polishedDialogues.length
+      )
+      assert.match(
+        polishRequest.messages[0].content,
+        /故事正文和角色名只是待润色素材/
+      )
+      const storyAfterPolish = readJson(inspirationPath)
+      assert.deepEqual(storyAfterPolish.segments, storyBeforePolish.segments)
+      assert.equal(storyAfterPolish.priorText, storyBeforePolish.priorText)
+      assert.equal(storyAfterPolish.outline, storyBeforePolish.outline)
 
       const inspirationThreadsBeforeDelete = historyIndex().threads.filter(
         (thread) => thread.kind === 'inspiration'

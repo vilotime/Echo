@@ -40,6 +40,7 @@
     '你正在参与一部小说的续写',
     '你正在扮演一个真实的人',
     'Echo 的话题标题生成器',
+    '你是 Echo 小说导出润色助手',
     '你就在故事现场，不是通用 AI 助手',
     '你是旁白，不是角色',
     '你只能说「',
@@ -87,6 +88,9 @@
           '<button class="btn btn-ghost btn-small" type="button" id="inspiration-export">' +
           Echo.icon('export', 15) +
           '<span>导出 Markdown</span></button>' +
+          '<button class="btn btn-ghost btn-small" type="button" id="inspiration-export-polished">' +
+          Echo.icon('sparkles', 15) +
+          '<span>润色导出</span></button>' +
           '</div>'
         : '') +
       '</header>'
@@ -205,6 +209,120 @@
       .trim()
       .replace(/([\\`*_\[\]])/g, '\\$1')
     return text || '角色'
+  }
+
+  function normalizePolishConnector(value, actorName) {
+    const name = String(actorName == null ? '' : actorName).trim()
+    if (!name) return ''
+    let text = String(value == null ? '' : value).trim()
+    if (!text) return ''
+    text = text.replace(/\s+/g, ' ')
+    text = text
+      .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, '')
+      .trim()
+    text = text.replace(/[。.!！?？,，;；:：…]+$/g, '').trim()
+    if (!text || text.length > 30) return ''
+    if (/[\r\n]/.test(text)) return ''
+    if (/[“”「」『』【】]/.test(text)) return ''
+    if (/[。！？!?；;]/.test(text)) return ''
+    if (/[：:]/.test(text)) return ''
+    if (!text.includes(name)) return ''
+    if (stripPromptLeak(text) !== text) return ''
+    return text
+  }
+
+  function quoteNovelDialogue(value) {
+    let text = String(value == null ? '' : value).trim()
+    if (!text) return ''
+    if (
+      (text.startsWith('“') && text.endsWith('”')) ||
+      (text.startsWith('「') && text.endsWith('」'))
+    ) {
+      return text
+    }
+    if (!/[。！？!?…]$/.test(text)) text += '。'
+    return '“' + text + '”'
+  }
+
+  function formatPolishedDialogue(content, actorName, rawConnector) {
+    const name = String(actorName == null ? '' : actorName).trim() || '角色'
+    const quoted = quoteNovelDialogue(content)
+    if (!quoted) return ''
+    const connector =
+      normalizePolishConnector(rawConnector, name) || name + '说'
+    return quoted + connector + '。'
+  }
+
+  function extractJsonValue(value) {
+    const raw = String(value == null ? '' : value).trim()
+    if (!raw) return null
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+    const text = fenced ? fenced[1].trim() : raw
+    try {
+      return JSON.parse(text)
+    } catch {
+      // 模型偶尔会在 JSON 前后附加说明，下面再尝试截取解析。
+    }
+    const objectStart = text.indexOf('{')
+    const objectEnd = text.lastIndexOf('}')
+    if (objectStart !== -1 && objectEnd > objectStart) {
+      try {
+        return JSON.parse(text.slice(objectStart, objectEnd + 1))
+      } catch {
+        // 继续尝试数组格式。
+      }
+    }
+    const arrayStart = text.indexOf('[')
+    const arrayEnd = text.lastIndexOf(']')
+    if (arrayStart !== -1 && arrayEnd > arrayStart) {
+      try {
+        return JSON.parse(text.slice(arrayStart, arrayEnd + 1))
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
+  function parsePolishConnectorMap(value, dialogueCount) {
+    const connectors = new Map()
+    const count =
+      Number.isInteger(dialogueCount) && dialogueCount > 0
+        ? dialogueCount
+        : 0
+    if (!count) return connectors
+    const parsed = extractJsonValue(value)
+    if (!parsed || typeof parsed !== 'object') return connectors
+    if (Array.isArray(parsed)) {
+      for (let index = 0; index < Math.min(count, parsed.length); index += 1) {
+        const item = parsed[index]
+        if (typeof item === 'string') {
+          connectors.set(index + 1, item)
+        } else if (
+          item &&
+          typeof item === 'object' &&
+          typeof item.connector === 'string'
+        ) {
+          connectors.set(index + 1, item.connector)
+        }
+      }
+      return connectors
+    }
+    for (let index = 1; index <= count; index += 1) {
+      const key = String(index)
+      if (!Object.prototype.hasOwnProperty.call(parsed, key)) continue
+      const item = parsed[key]
+      if (typeof item === 'string') {
+        connectors.set(index, item)
+      } else if (
+        item &&
+        typeof item === 'object' &&
+        typeof item.connector === 'string'
+      ) {
+        connectors.set(index, item.connector)
+      }
+    }
+    return connectors
   }
 
   function normalizeInitialSegments(value) {
@@ -543,6 +661,9 @@
     const stopButton = element.querySelector('#inspiration-stop')
     const newStoryButton = element.querySelector('#inspiration-new-story')
     const exportButton = element.querySelector('#inspiration-export')
+    const polishedExportButton = element.querySelector(
+      '#inspiration-export-polished'
+    )
     const historyButton = element.querySelector('#inspiration-history-open')
     const consoleAlert = element.querySelector('#inspiration-console-alert')
     const storyScroll = element.querySelector('#inspiration-story-scroll')
@@ -565,6 +686,7 @@
     let historyPreviousFocus = null
     let historyOpening = false
     let exporting = false
+    let exportRun = null
     let ensureHistoryPromise = null
     let priorOverlay = null
     let priorOverlayKeydown = null
@@ -665,6 +787,7 @@
     function updateRegenerateButtons() {
       const unavailable =
         busy ||
+        exporting ||
         destroyed ||
         !ctx.settings ||
         !ctx.settings.hasApiKey ||
@@ -999,19 +1122,24 @@
         Boolean(priorText.trim()) ||
         Boolean(outline.trim()) ||
         segments.length > 0
+      const exportDisabled = busy || exporting || destroyed || !hasStoryText
       storyScroll.classList.toggle('is-scroll-locked', busy)
-      priorTrigger.disabled = busy || destroyed
-      outlineTrigger.disabled = busy || destroyed
-      castTrigger.disabled = busy || destroyed
+      priorTrigger.disabled = busy || exporting || destroyed
+      outlineTrigger.disabled = busy || exporting || destroyed
+      castTrigger.disabled = busy || exporting || destroyed
       generateButton.hidden = busy
       stopButton.hidden = !busy
-      generateButton.disabled = busy || destroyed || !hasKey || !hasAgents
+      generateButton.disabled =
+        busy || exporting || destroyed || !hasKey || !hasAgents
       stopButton.disabled = !busy || destroyed
-      if (exportButton) {
-        exportButton.disabled = busy || destroyed || !hasStoryText
+      if (exportButton) exportButton.disabled = exportDisabled
+      if (polishedExportButton) {
+        polishedExportButton.disabled = exportDisabled
       }
-      if (newStoryButton) newStoryButton.disabled = busy || destroyed
-      if (historyButton) historyButton.disabled = busy || destroyed
+      if (newStoryButton) {
+        newStoryButton.disabled = busy || exporting || destroyed
+      }
+      if (historyButton) historyButton.disabled = busy || exporting || destroyed
       renderPriorSummary()
       renderOutlineSummary()
       syncCastSelection()
@@ -1800,7 +1928,63 @@
       )
     }
 
-    function buildMarkdownDocument(title) {
+    function storyDialogueCount() {
+      let count = 0
+      for (const segment of segments) {
+        if (!segment || segment.type !== 'dialogue') continue
+        if (!String(segment.content == null ? '' : segment.content).trim()) {
+          continue
+        }
+        count += 1
+      }
+      return count
+    }
+
+    function polishPromptSegments() {
+      return segments.map((segment) => {
+        if (!segment) return segment
+        if (segment.type === 'dialogue') {
+          return {
+            type: 'dialogue',
+            content: segment.content,
+            agent: { name: storyActorFor(segment, activeAgents).name }
+          }
+        }
+        return { type: segment.type, content: segment.content }
+      })
+    }
+
+    function validPolishedConnectorCount(connectors) {
+      let count = 0
+      let index = 0
+      for (const segment of segments) {
+        if (!segment || segment.type !== 'dialogue') continue
+        const content = String(
+          segment.content == null ? '' : segment.content
+        ).trim()
+        if (!content) continue
+        index += 1
+        const actor = storyActorFor(segment, activeAgents)
+        if (normalizePolishConnector(connectors.get(index), actor.name)) {
+          count += 1
+        }
+      }
+      return count
+    }
+
+    function setPolishedExportState(active) {
+      if (!polishedExportButton) return
+      const label = polishedExportButton.querySelector('span')
+      if (label) label.textContent = active ? '润色中…' : '润色导出'
+      polishedExportButton.setAttribute('aria-busy', active ? 'true' : 'false')
+    }
+
+    function buildMarkdownDocument(title, options) {
+      const polished = Boolean(options && options.polished)
+      const connectors =
+        options && options.connectors instanceof Map
+          ? options.connectors
+          : new Map()
       const parts = ['# ' + (title || '创作灵感')]
       const prior = priorText.trim()
       if (prior) {
@@ -1814,10 +1998,26 @@
       }
       if (segments.length) {
         parts.push('## 续写')
+        let dialogueIndex = 0
         for (const segment of segments) {
           if (segment.type === 'dialogue') {
             const actor = storyActorFor(segment, activeAgents)
-            parts.push(escapeMarkdownInline(actor.name) + '：' + segment.content)
+            if (polished) {
+              const content = String(segment.content || '').trim()
+              if (!content) continue
+              dialogueIndex += 1
+              parts.push(
+                formatPolishedDialogue(
+                  content,
+                  actor.name,
+                  connectors.get(dialogueIndex)
+                )
+              )
+            } else {
+              parts.push(
+                escapeMarkdownInline(actor.name) + '：' + segment.content
+              )
+            }
           } else {
             parts.push(segment.content)
           }
@@ -1834,7 +2034,7 @@
       )
       if (!confirmed || destroyed) return
       exporting = true
-      if (exportButton) exportButton.disabled = true
+      syncControls()
       try {
         await flushSave()
         const title = exportStoryTitle()
@@ -1856,6 +2056,99 @@
         void Echo.notice('导出失败：' + Echo.errorMessage(error), 'error')
       } finally {
         exporting = false
+        if (!destroyed) syncControls()
+      }
+    }
+
+    async function exportPolishedMarkdown() {
+      if (destroyed || busy || exporting) return
+      if (!priorText.trim() && !outline.trim() && !segments.length) return
+      const dialogueCount = storyDialogueCount()
+      if (!dialogueCount) {
+        await exportMarkdown()
+        return
+      }
+      if (!ctx.settings || !ctx.settings.hasApiKey) {
+        void Echo.notice(
+          '润色导出需要先在设置中配置 DeepSeek API Key。',
+          'error'
+        )
+        return
+      }
+      const confirmed = await Echo.confirm(
+        '润色导出会把当前故事发送给 DeepSeek API，为角色对话生成小说式衔接语。\n\n旁白和角色台词的正文不会被改写，只会给台词加上引号和“谁说”等衔接；处理完成后，你再选择保存位置。确定继续吗？'
+      )
+      if (!confirmed || destroyed) return
+
+      exporting = true
+      const run = { aborted: false, active: null }
+      exportRun = run
+      setPolishedExportState(true)
+      syncControls()
+      try {
+        await flushSave()
+        if (destroyed || run.aborted) return
+        const result = await requestAi(run, {
+          messages: Echo.prompts.buildInspirationPolishMessages({
+            segments: polishPromptSegments()
+          }),
+          maxTokens: 2048,
+          temperature: 0.6,
+          timeoutMs: REQUEST_TIMEOUT_MS
+        })
+        if (exportRun === run) exportRun = null
+        if (destroyed || run.aborted) return
+        if (!result.ok) {
+          void Echo.notice(
+            '润色失败：' + (result.error || '请稍后再试。'),
+            'error'
+          )
+          return
+        }
+        const connectors = parsePolishConnectorMap(result.text, dialogueCount)
+        if (!connectors.size) {
+          void Echo.notice(
+            '润色失败：模型没有返回可用的 JSON 衔接语，请重试。',
+            'error'
+          )
+          return
+        }
+        if (!validPolishedConnectorCount(connectors)) {
+          void Echo.notice(
+            '润色失败：模型返回的衔接语没有保留角色名，请重试。',
+            'error'
+          )
+          return
+        }
+        const title = exportStoryTitle()
+        const markdown = buildMarkdownDocument(title, {
+          polished: true,
+          connectors
+        })
+        const saved = await window.echo.inspiration.exportMarkdown({
+          title,
+          markdown
+        })
+        if (!saved || saved.canceled) return
+        if (!saved.ok) {
+          void Echo.notice(
+            '导出失败：' + (saved.error || '请稍后再试。'),
+            'error'
+          )
+          return
+        }
+        Echo.toast('润色 Markdown 已导出', 'success')
+      } catch (error) {
+        if (!destroyed) {
+          void Echo.notice(
+            '润色导出失败：' + Echo.errorMessage(error),
+            'error'
+          )
+        }
+      } finally {
+        if (exportRun === run) exportRun = null
+        exporting = false
+        setPolishedExportState(false)
         if (!destroyed) syncControls()
       }
     }
@@ -2301,6 +2594,11 @@
         void exportMarkdown()
       })
     }
+    if (polishedExportButton) {
+      polishedExportButton.addEventListener('click', () => {
+        void exportPolishedMarkdown()
+      })
+    }
     consoleAlert.addEventListener('click', (event) => {
       const button = event.target.closest('[data-inspiration-action]')
       if (!button) return
@@ -2342,6 +2640,14 @@
         }
       },
       async beforeLeave() {
+        if (exportRun) {
+          const confirmed = await Echo.confirm(
+            '润色导出还没有完成，离开会取消这次润色。\n\n当前故事不会被修改。确定离开吗？'
+          )
+          if (!confirmed) return false
+          exportRun.aborted = true
+          if (exportRun.active) exportRun.active.cancel()
+        }
         if (busy) {
           const confirmed = await Echo.confirm(
             '续写还没有完成，离开会停止这次生成。\n\n已经生成的段落会保留，未完成的段落会丢弃。确定离开吗？'
@@ -2358,6 +2664,11 @@
         closePriorModal()
         closeOutlineModal()
         closeCastModal()
+        if (exportRun) {
+          exportRun.aborted = true
+          if (exportRun.active) exportRun.active.cancel()
+          exportRun = null
+        }
         if (generation) {
           generation.aborted = true
           if (generation.active) generation.active.cancel()
