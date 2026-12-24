@@ -208,7 +208,7 @@
         }
         setAgents(agents.filter((item) => item.id !== agent.id))
         renderGrid()
-        Echo.toast('已删除「' + agent.name + '」，历史记录已保留', 'success')
+        Echo.toast('已删除「' + agent.name + '」', 'success')
       } catch (error) {
         showAlert(Echo.errorMessage(error))
       } finally {

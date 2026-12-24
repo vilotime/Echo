@@ -4,6 +4,11 @@
   const Echo = (window.Echo = window.Echo || {})
 
   const STREAM_REVEAL_INTERVAL_MS = 24
+  const HAN_CHAR_RE = /\p{Script=Han}/u
+  const CONTENT_CHAR_RE = /[\p{L}\p{N}\p{Extended_Pictographic}]/u
+  const HORIZONTAL_SPACE_RE = /[ \t\u3000]/
+  const QUOTE_OPENERS = new Set(['“', '「', '『', '（', '(', '【', '['])
+  const QUOTE_CLOSERS = new Set(['”', '」', '』', '）', ')', '】', ']'])
 
   const ESCAPE_MAP = {
     '&': '&amp;',
@@ -60,8 +65,9 @@
   }
 
   /**
-   * 智能体回复只保留自然段文本：把模型输出的短句换行、空行和多余空白折叠为空格。
-   * 仅用于 assistant / 双人对白；用户自己输入的消息（包括 Shift+Enter 换行）不经过这里。
+   * 把段落内的换行、空行和多余空白折叠为空格，供旧消息显示和旁白/普通文本使用。
+   * 新生成的智能体回复还会先经过 limitAssistantToOneSentence 强制单句；用户自己输入的
+   * 消息（包括 Shift+Enter 换行）不经过这里。
    */
   function normalizeAssistantText(value) {
     return String(value == null ? '' : value)
@@ -69,6 +75,93 @@
       .replace(/[ \t]*\n\s*/g, ' ')
       .replace(/[ \t]{2,}/g, ' ')
       .trim()
+  }
+
+  /**
+   * 强制新生成的智能体回复只保留第一句：
+   * - 句末中文标点、换行、中文汉字之间的空格都会结束第一句；
+   * - 中文句号不作为最终句号保留；问号 / 感叹号原样保留；
+   * - 引号 / 括号内部不作为句子边界；
+   * - 历史消息不经过这里，只有新生成的回复使用它。
+   */
+  function limitAssistantToOneSentence(value) {
+    const raw = String(value == null ? '' : value)
+      .replace(/\r\n?/g, '\n')
+      .trim()
+    if (!raw) return ''
+
+    const chars = Array.from(raw)
+    let quoteDepth = 0
+    let hasContent = false
+    let boundary = -1
+    let includeBoundary = false
+
+    for (let index = 0; index < chars.length; index += 1) {
+      const char = chars[index]
+      if (QUOTE_OPENERS.has(char)) {
+        quoteDepth += 1
+        continue
+      }
+      if (QUOTE_CLOSERS.has(char)) {
+        if (quoteDepth > 0) quoteDepth -= 1
+        continue
+      }
+
+      if (quoteDepth === 0) {
+        if (char === '\n' && hasContent) {
+          boundary = index
+          break
+        }
+        if (char === '。' && hasContent) {
+          boundary = index
+          break
+        }
+        if ((char === '！' || char === '？') && hasContent) {
+          boundary = index
+          includeBoundary = true
+          break
+        }
+        if (HORIZONTAL_SPACE_RE.test(char)) {
+          let end = index + 1
+          while (end < chars.length && HORIZONTAL_SPACE_RE.test(chars[end])) {
+            end += 1
+          }
+          if (
+            hasContent &&
+            HAN_CHAR_RE.test(chars[index - 1] || '') &&
+            HAN_CHAR_RE.test(chars[end] || '')
+          ) {
+            boundary = index
+            break
+          }
+          index = end - 1
+          continue
+        }
+      }
+
+      if (CONTENT_CHAR_RE.test(char)) hasContent = true
+    }
+
+    let result =
+      boundary === -1
+        ? raw
+        : chars
+            .slice(0, includeBoundary ? boundary + 1 : boundary)
+            .join('')
+            .trim()
+
+    if (result.endsWith('。')) {
+      const withoutPeriod = result.slice(0, -1).trimEnd()
+      if (CONTENT_CHAR_RE.test(withoutPeriod)) result = withoutPeriod
+    }
+    return result || raw
+  }
+
+  /**
+   * 新生成智能体回复的统一入口：先强制只保留第一句，再处理空白。
+   */
+  function normalizeAssistantReply(value) {
+    return normalizeAssistantText(limitAssistantToOneSentence(value))
   }
 
   function errorMessage(error) {
@@ -784,6 +877,8 @@
     formatClock,
     truncate,
     normalizeAssistantText,
+    limitAssistantToOneSentence,
+    normalizeAssistantReply,
     errorMessage,
     confirm: confirmDialog,
     notice: noticeDialog,

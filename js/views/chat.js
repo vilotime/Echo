@@ -987,15 +987,15 @@
             onDelta(delta) {
               if (streaming !== local) return
               local.text += delta
-              local.reveal.setTarget(Echo.normalizeAssistantText(local.text))
+              local.reveal.setTarget(Echo.normalizeAssistantReply(local.text))
             },
             onDone() {
               if (streaming !== local) return
               local.networkDone = true
-              local.reveal.setTarget(Echo.normalizeAssistantText(local.text))
+              local.reveal.setTarget(Echo.normalizeAssistantReply(local.text))
               void local.reveal.wait().then(() => {
                 if (streaming !== local) return
-                const reply = Echo.normalizeAssistantText(local.text)
+                const reply = Echo.normalizeAssistantReply(local.text)
                 streaming = null
                 if (reply) {
                   appendMessage({
@@ -1022,7 +1022,7 @@
             onError(error) {
               if (streaming !== local) return
               if (local.reveal) local.reveal.cancel()
-              const partial = Echo.normalizeAssistantText(local.text)
+              const partial = Echo.normalizeAssistantReply(local.text)
               streaming = null
               if (partial) {
                 appendMessage({

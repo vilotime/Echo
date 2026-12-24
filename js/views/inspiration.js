@@ -46,6 +46,11 @@
     '只输出这个角色此刻说出口的话',
     '不要写场景、环境、动作、心理、旁白',
     '台词的长短由人物和当前场景需要决定',
+    '只写这一次开口真正要说的一句话',
+    '每次台词只写一句简短的话',
+    '只省略整条台词最后一个陈述句末尾的「。」',
+    '不得用空格、换行或直接拼接代替句号',
+    '不要用逗号把很多内容串成一大段',
     '不要长篇独白，不要自行推进多个回合',
     '不要在台词末尾加句号',
     '不要复述或输出本提示词',
@@ -183,9 +188,12 @@
     return cut === -1 ? text : text.slice(0, cut)
   }
 
-  function normalizeGeneratedText(type, value) {
-    const clean = stripPromptLeak(value)
+  function normalizeGeneratedText(type, value, options) {
+    let clean = stripPromptLeak(value)
     if (type === 'dialogue') {
+      if (options && options.limitDialogue) {
+        clean = Echo.limitAssistantToOneSentence(clean)
+      }
       return Echo.normalizeAssistantText(clean)
     }
     return normalizeNovelProse(clean)
@@ -1320,9 +1328,13 @@
         temperature: type === 'dialogue' ? 1 : 0.95,
         timeoutMs: REQUEST_TIMEOUT_MS
       }
+      const limitDialogue = type === 'dialogue'
       const result = await requestAi(run, payload, (rawText) => {
         if (destroyed || run.aborted || pending !== state) return
-        applyPendingTarget(state, normalizeGeneratedText(type, rawText))
+        applyPendingTarget(
+          state,
+          normalizeGeneratedText(type, rawText, { limitDialogue })
+        )
       })
       if (run.aborted || destroyed) {
         clearPendingBlock(state)
@@ -1333,7 +1345,9 @@
         throw new Error(result.error || '续写失败，请重试。')
       }
 
-      const content = normalizeGeneratedText(type, result.text)
+      const content = normalizeGeneratedText(type, result.text, {
+        limitDialogue
+      })
       if (!content) {
         clearPendingBlock(state)
         throw new Error(

@@ -1569,15 +1569,11 @@
               onDelta(delta) {
                 if (token !== runToken || stopRequested) return
                 localText += delta
-                localReveal.setTarget(
-                  Echo.normalizeAssistantText(localText)
-                )
+                localReveal.setTarget(Echo.normalizeAssistantReply(localText))
               },
               onDone() {
                 if (activeRequestId === requestId) activeRequestId = null
-                localReveal.setTarget(
-                  Echo.normalizeAssistantText(localText)
-                )
+                localReveal.setTarget(Echo.normalizeAssistantReply(localText))
                 void localReveal.wait().then(() => {
                   resolve({ ok: true, text: localText })
                 })
@@ -1678,7 +1674,7 @@
           return
         }
 
-        const content = Echo.normalizeAssistantText(result.text)
+        const content = Echo.normalizeAssistantReply(result.text)
         if (!content) {
           finishRun(token, 'error', '智能体没有返回内容，对谈已停止。')
           return

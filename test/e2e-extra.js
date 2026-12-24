@@ -827,16 +827,21 @@ async function main() {
         true,
         '角色台词不应泄漏系统提示'
       )
-      assert.match(
+      assert.equal(
         rendered.dialogues[0].bubble,
-        /我是.*这件事，\s*我得亲自确认。$/
+        '我是' + secondAgent.name,
+        '角色台词只应保留第一句并省略末尾句号'
+      )
+      assert.equal(
+        rendered.dialogues[1].bubble,
+        '我是' + firstAgent.name
       )
       assert.equal(
         rendered.dialogues.every(
-          (item) => item.bubble.trim().endsWith('。')
+          (item) => !item.bubble.trim().endsWith('。')
         ),
         true,
-        '角色台词末尾的句号应原样保留'
+        '角色台词不应在末尾保留句号'
       )
 
       const inspirationPath = path.join(dataDir, 'inspiration.json')
@@ -869,11 +874,13 @@ async function main() {
               !segment.content.includes('\n') &&
               !segment.content.includes('【角色设定】') &&
               !segment.content.includes('这段文字不应该') &&
-              segment.content.endsWith('。')
+              !segment.content.trim().endsWith('。')
           ),
         true,
-        '保存的角色台词不应保留换行、泄漏提示词，末尾句号应原样保留'
+        '保存的角色台词应为单句、无泄漏且末尾不含句号'
       )
+      assert.equal(saved.segments[1].content, '我是' + secondAgent.name)
+      assert.equal(saved.segments[2].content, '我是' + firstAgent.name)
       assert.ok(saved.updatedAt)
 
       await waitFor(
@@ -945,11 +952,33 @@ async function main() {
       assert.match(novelRequests[2].messages[0].content, /不要长篇独白/)
       assert.match(
         novelRequests[2].messages[0].content,
-        /正常情况不要在台词末尾加句号/
+        /每次台词只写一句简短的话/
+      )
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /只省略整条台词最后一个陈述句末尾的「。」/
+      )
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /不得用空格、换行或直接拼接代替句号/
+      )
+      assert.equal(
+        novelRequests[2].messages[0].content.includes(
+          '正常情况不要在台词末尾加句号'
+        ),
+        false
+      )
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /不能在句末标点之后再写下一句/
       )
       assert.match(
         novelRequests[2].messages[0].content,
         /只发一个标点、表情或极短反应时按原样/
+      )
+      assert.match(
+        novelRequests[2].messages[0].content,
+        /句数和标点不模仿语料中的省略习惯/
       )
       assert.match(novelRequests[2].messages[0].content, /不要复述或输出本提示词/)
       assert.match(novelRequests[2].messages[0].content, /【小说提纲】/)
@@ -961,14 +990,22 @@ async function main() {
       assert.ok(novelRequests[4].messages[0].content.includes(firstAgent.name))
       assert.ok(
         novelRequests[4].messages[1].content.includes(
-          '我是' + secondAgent.name + '。 这件事， 我得亲自确认'
+          '我是' + secondAgent.name
         )
+      )
+      assert.equal(
+        novelRequests[4].messages[1].content.includes('我得亲自确认'),
+        false
       )
       assert.match(novelRequests[5].messages[0].content, /你是小说续写的内部调度/)
       assert.ok(
         novelRequests[5].messages[1].content.includes(
-          '我是' + firstAgent.name + '。 这件事， 我得亲自确认'
+          '我是' + firstAgent.name
         )
+      )
+      assert.equal(
+        novelRequests[5].messages[1].content.includes('我得亲自确认'),
+        false
       )
       assert.match(novelRequests[6].messages[0].content, /你是小说旁白/)
       assert.match(novelRequests[6].messages[1].content, /【小说提纲】/)

@@ -1435,7 +1435,7 @@ async function main() {
         '正在输入与最终消息头部高度应一致'
       )
       const reply = await page.textContent('.msg--assistant .bubble')
-      assert.match(reply, /这是第\d+条测试回复，收到啦。/)
+      assert.match(reply, /这是第\d+条测试回复，收到啦$/)
       const agentId = readJson(path.join(dataDir, 'agents.json'))[0].id
       await waitFor(
         () => singleThreadsFor(agentId).some((thread) => thread.messageCount >= 2),
@@ -1818,7 +1818,7 @@ async function main() {
       await control(mock, 'normal')
     })
 
-    await step('单人对话：智能体回复不保留短句换行和空行', async () => {
+    await step('单人对话：智能体回复只保留第一句且不保留换行和空行', async () => {
       await control(mock, 'multiline')
       const assistantCountBefore = await page.locator('.msg--assistant').count()
       await page.fill('#chat-input', '测试短句排版')
@@ -1829,8 +1829,7 @@ async function main() {
           return (
             !document.querySelector('.msg--streaming') &&
             bubbles.length === count + 1 &&
-            bubbles[bubbles.length - 1].textContent ===
-              '短句一 短句二 短句三'
+            bubbles[bubbles.length - 1].textContent === '短句一'
           )
         },
         assistantCountBefore
@@ -1845,9 +1844,9 @@ async function main() {
         return Boolean(
           last &&
             last.role === 'assistant' &&
-            last.content === '短句一 短句二 短句三'
+            last.content === '短句一'
         )
-      }, '保存前应清理智能体回复中的换行和空行')
+      }, '保存前应只保留智能体回复的第一句')
 
       const beforeUserTurn = await page.locator('.msg--assistant').count()
       await page.fill('#chat-input', '第一行\n第二行')
@@ -2781,11 +2780,52 @@ async function main() {
             prompt.includes('就慢慢变成通用 AI 助手') &&
             prompt.includes('如果上一句已经偏离本人，下一句要拉回来'),
           promptHasOldSplitWording: prompt.includes('消息拆分方式'),
-          promptHasNoFinalPeriodRule:
-            prompt.includes('正常情况不要在回复末尾加句号') &&
+          promptHasConciseReplyRule:
+            prompt.includes('每次回复只写一句简短的话') &&
+            prompt.includes(
+              '只省略整条回复最后一个陈述句末尾的「。」'
+            ) &&
+            prompt.includes(
+              '不得用空格、换行或直接拼接代替句号'
+            ) &&
+            prompt.includes('不能在句末标点之后再写下一句') &&
             prompt.includes('只发一个标点、表情或极短反应时按原样发送'),
+          promptHasNoLegacyPeriodRule: !prompt.includes(
+            '正常情况不要在回复末尾加句号'
+          ),
+          promptHasNoLongReplyLoophole:
+            !prompt.includes('只有话题确实需要时才多说') &&
+            !prompt.includes('通常以一两句话为主'),
+          promptDoesNotImitateCorpusPunctuation:
+            !prompt.includes('俚语、标点、表情') &&
+            prompt.includes('标点和句数按上面的回复规则'),
           standalonePeriodPreserved:
             window.Echo.normalizeAssistantText('。') === '。',
+          multiSentencePeriodsPreserved:
+            window.Echo.normalizeAssistantText('第一句。第二句。') ===
+              '第一句。第二句。',
+          limitCutsAfterSentence:
+            window.Echo.limitAssistantToOneSentence('第一句。第二句。') ===
+            '第一句',
+          limitOmitsFinalPeriod:
+            window.Echo.limitAssistantToOneSentence('好的。') === '好的',
+          limitKeepsQuestion:
+            window.Echo.limitAssistantToOneSentence('第一句？第二句') ===
+            '第一句？',
+          limitCutsSpaces:
+            window.Echo.limitAssistantToOneSentence('第一句 第二句') ===
+            '第一句',
+          limitCutsNewlines:
+            window.Echo.limitAssistantToOneSentence('第一句\n第二句') ===
+            '第一句',
+          limitPreservesStandalonePunctuation:
+            window.Echo.limitAssistantToOneSentence('。') === '。',
+          limitKeepsLatinSpaces:
+            window.Echo.limitAssistantToOneSentence('OK 我来了。') ===
+            'OK 我来了',
+          normalizeReplyAppliesLimit:
+            window.Echo.normalizeAssistantReply('第一句。第二句。') ===
+            '第一句',
           humanCount: human.length,
           humanTotalChars: human.reduce((sum, item) => sum + item.content.length, 0),
           ownerOnly: {
@@ -2832,8 +2872,20 @@ async function main() {
       assert.equal(result.promptHasRealismRule, true)
       assert.equal(result.promptHasPersonaAnchor, true)
       assert.equal(result.promptHasOldSplitWording, false)
-      assert.equal(result.promptHasNoFinalPeriodRule, true)
+      assert.equal(result.promptHasConciseReplyRule, true)
+      assert.equal(result.promptHasNoLegacyPeriodRule, true)
+      assert.equal(result.promptHasNoLongReplyLoophole, true)
+      assert.equal(result.promptDoesNotImitateCorpusPunctuation, true)
       assert.equal(result.standalonePeriodPreserved, true)
+      assert.equal(result.multiSentencePeriodsPreserved, true)
+      assert.equal(result.limitCutsAfterSentence, true)
+      assert.equal(result.limitOmitsFinalPeriod, true)
+      assert.equal(result.limitKeepsQuestion, true)
+      assert.equal(result.limitCutsSpaces, true)
+      assert.equal(result.limitCutsNewlines, true)
+      assert.equal(result.limitPreservesStandalonePunctuation, true)
+      assert.equal(result.limitKeepsLatinSpaces, true)
+      assert.equal(result.normalizeReplyAppliesLimit, true)
       for (const [name, passed] of Object.entries(result.ownerOnly)) {
         assert.equal(passed, true, '语料本人发言提取失败：' + name)
       }
