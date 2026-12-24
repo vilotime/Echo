@@ -82,7 +82,7 @@
       '    <label class="field">' +
       '      <span class="field-label">API Key</span>' +
       '      <span class="secret-input">' +
-      '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="">' +
+      '        <input id="settings-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="在这里粘贴 API Key">' +
       '        <button class="icon-btn" type="button" id="settings-toggle-key" aria-label="显示 API Key">' +
       Echo.icon('eye', 18) +
       '        </button>' +
@@ -256,7 +256,7 @@
       } else {
         refs.keyBadge.className = 'badge badge--warn'
         refs.keyBadge.textContent = '待配置'
-        refs.apiKey.placeholder = ''
+        refs.apiKey.placeholder = '在这里粘贴 API Key'
         refs.clear.disabled = true
       }
 
