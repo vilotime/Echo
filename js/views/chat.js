@@ -494,11 +494,6 @@
         '<span class="chat-head__topic">' +
         Echo.escapeHtml(thread ? thread.title : '新话题') +
         '</span>' +
-        (agent.ownerAlias
-          ? '<span>语料身份：' +
-            Echo.escapeHtml(agent.ownerAlias) +
-            '</span>'
-          : '') +
         (agent.deleted ? '<span>已删除 · 只读</span>' : '') +
         '</div>' +
         '</div>' +

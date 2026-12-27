@@ -92,11 +92,6 @@
           const personality = Echo.escapeHtml(
             Echo.truncate(agent.personality, 120)
           )
-          const alias = agent.ownerAlias
-            ? '<span>语料身份：' +
-              Echo.escapeHtml(agent.ownerAlias) +
-              '</span>'
-            : ''
           return (
             '<article class="agent-card card">' +
             '<div class="agent-card__top">' +
@@ -110,9 +105,6 @@
             '<p class="agent-card__personality">' +
             personality +
             '</p>' +
-            (alias
-              ? '<div class="agent-card__meta">' + alias + '</div>'
-              : '') +
             '<div class="agent-card__actions">' +
             '<button class="btn btn-ghost btn-small" type="button" data-action="edit" data-id="' +
             id +
@@ -346,7 +338,7 @@
         '上传图片</button>' +
         '          <button class="btn btn-ghost btn-small" type="button" id="editor-remove-image" hidden>移除图片</button>' +
         '          <input type="file" id="editor-file" accept="image/png,image/jpeg,image/webp" hidden>' +
-        '          <span class="hint" id="editor-avatar-hint">建议上传正方形图片，会自动裁切并压缩。</span>' +
+        //'          <span class="hint" id="editor-avatar-hint">建议上传正方形图片，会自动裁切并压缩。</span>' +
         '        </div>' +
         '      </div>' +
         '    </section>' +
@@ -365,7 +357,7 @@
         '">' +
         '      </label>' +
         '    </div>' +
-        '    <p class="hint form-hint">按「说话人：内容」分行粘贴完整聊天记录时，会结合「语料中的你」只提取本人发言给模型（不填时尝试识别「我」）；只粘贴本人消息时可以留空。</p>' +
+        //'    <p class="hint form-hint">按「说话人：内容」分行粘贴完整聊天记录时，会结合「语料中的你」只提取本人发言给模型，只粘贴本人消息时可以留空。</p>' +
         '    <label class="field">' +
         '      <span class="field-label">身份与人物设定 <em>必填</em></span>' +
         '      <textarea id="editor-personality" rows="3" maxlength="4000" placeholder="例如：27 岁，在杭州做产品设计；是对方认识多年的朋友。">' +
@@ -383,7 +375,7 @@
         '</textarea>' +
         '      <span class="field-error" id="editor-chatlog-error" hidden></span>' +
         '    </div>' +
-        '    <p class="hint">聊天记录会保存在本机，并在对话时直接作为提示词的一部分发送给 DeepSeek API。请只粘贴你愿意交给它的内容。</p>' +
+        //'    <p class="hint">聊天记录会保存在本机，并在对话时直接作为提示词的一部分发送给 DeepSeek API。请只粘贴你愿意交给它的内容。</p>' +
         '  </div>' +
         '  <footer class="modal-foot">' +
         '    <div class="modal-foot__actions">' +

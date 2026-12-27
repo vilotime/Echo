@@ -1191,16 +1191,6 @@ html.has-window-controls-overlay .window-drag {
   -webkit-line-clamp: 3;
 }
 
-.agent-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
-  padding-top: 11px;
-  border-top: 1px dashed var(--line);
-  color: var(--faint);
-  font-size: 11px;
-}
-
 .agent-card__actions {
   display: flex;
   flex-wrap: wrap;
